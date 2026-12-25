@@ -27,7 +27,8 @@ void main() {
     );
   }
 
-  testWidgets('both edge handles start collapsed and open independently',
+  testWidgets(
+      'both edge handles keep identical width, allow opening together, and collapse independently',
       (tester) async {
     await tester.pumpWidget(host(
       leftActions: [
@@ -48,16 +49,21 @@ void main() {
       ],
     ));
 
+    final collapsedLeftWidth = tester
+        .getSize(find.byKey(const ValueKey('capsule-sidebar-left')))
+        .width;
     expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isFalse);
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
-    expect(find.byIcon(Icons.close), findsNothing);
-    expect(find.byIcon(Icons.more_vert), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey('capsule-sidebar-left-handle')),
     );
     await tester.pumpAndSettle();
 
+    final expandedLeftWidth = tester
+        .getSize(find.byKey(const ValueKey('capsule-sidebar-left')))
+        .width;
+    expect(expandedLeftWidth, collapsedLeftWidth);
     expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isTrue);
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
     expect(find.byIcon(Icons.close), findsOneWidget);
@@ -68,7 +74,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isFalse);
+    // 允许左右侧边栏同时保持展开
+    expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isTrue);
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isTrue);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
     expect(find.text('Mouse mode'), findsOneWidget);
@@ -162,7 +169,8 @@ void main() {
     final beforeCenter = tester.getCenter(handleFinder);
 
     final gesture = await tester.startGesture(beforeCenter);
-    await tester.pump(const Duration(milliseconds: 600));
+    // 200ms 轻快触发拖动（无需等默认的 500ms）
+    await tester.pump(const Duration(milliseconds: 240));
     await gesture.moveBy(const Offset(0, -100));
     await tester.pump();
     await gesture.up();

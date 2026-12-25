@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -31,6 +32,7 @@ class CapsuleEdgeSidebar extends StatelessWidget {
     required this.onToggle,
     this.dragging = false,
     this.maxHeight,
+    this.longPressDuration = const Duration(milliseconds: 200),
     this.onActionTapOrigin,
     this.onLongPressStart,
     this.onLongPressMoveUpdate,
@@ -42,9 +44,10 @@ class CapsuleEdgeSidebar extends StatelessWidget {
     this.collapseLabel = 'Hide toolbar',
   });
 
-  static const double collapsedWidth = 42;
+  /// 展开态与收起态统一宽度，避免点开时横向突兀跳宽
+  static const double collapsedWidth = 54;
+  static const double expandedWidth = 54;
   static const double collapsedHeight = 32;
-  static const double expandedWidth = 60;
   static const double gripHeight = 30;
   static const double actionHeight = 52;
   static const double expandedBottomPadding = 6;
@@ -53,6 +56,7 @@ class CapsuleEdgeSidebar extends StatelessWidget {
   final bool expanded;
   final bool dragging;
   final double? maxHeight;
+  final Duration longPressDuration;
   final List<CapsuleSidebarAction> actions;
   final VoidCallback onToggle;
   final ValueChanged<Offset>? onActionTapOrigin;
@@ -80,7 +84,7 @@ class CapsuleEdgeSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(expandedWidth / 2);
+    final radius = BorderRadius.circular(18);
     final targetHeight =
         expanded ? effectiveExpandedHeight : collapsedHeight;
 
@@ -88,14 +92,12 @@ class CapsuleEdgeSidebar extends StatelessWidget {
       key: _rootKey,
       duration: dragging
           ? Duration.zero
-          : const Duration(milliseconds: 180),
+          : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
-      width: expanded ? expandedWidth : collapsedWidth,
+      width: expandedWidth,
       height: targetHeight,
       decoration: BoxDecoration(
-        color: dragging
-            ? const Color(0xF0383842)
-            : backgroundColor,
+        color: dragging ? const Color(0xF0383842) : backgroundColor,
         borderRadius: radius,
         border: Border.all(
           color: dragging
@@ -115,14 +117,25 @@ class CapsuleEdgeSidebar extends StatelessWidget {
         borderRadius: radius,
         child: Material(
           color: Colors.transparent,
-          child: expanded
-              ? Column(
-                  key: ValueKey('capsule-sidebar-${edge.name}-expanded'),
-                  mainAxisSize: MainAxisSize.max,
-                  children: [
-                    _buildHandle(expanded: true),
-                    Expanded(
+          child: Column(
+            key: expanded
+                ? ValueKey('capsule-sidebar-${edge.name}-expanded')
+                : ValueKey('capsule-sidebar-${edge.name}-collapsed'),
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              _buildHandle(expanded: expanded),
+              Expanded(
+                child: ClipRect(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
+                    opacity: expanded ? 1.0 : 0.0,
+                    child: IgnorePointer(
+                      ignoring: !expanded,
                       child: SingleChildScrollView(
+                        physics: expanded
+                            ? const ClampingScrollPhysics()
+                            : const NeverScrollableScrollPhysics(),
                         padding: const EdgeInsets.only(
                           bottom: expandedBottomPadding,
                         ),
@@ -135,9 +148,11 @@ class CapsuleEdgeSidebar extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
-                )
-              : _buildHandle(expanded: false),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -161,55 +176,55 @@ class CapsuleEdgeSidebar extends StatelessWidget {
             action.onPressed();
           },
           padding: EdgeInsets.zero,
-        iconSize: 20,
-        color: action.foregroundColor ?? Colors.white,
-        splashRadius: 26,
-        icon: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: 50,
-          height: 46,
-          decoration: BoxDecoration(
-            color: action.selected
-                ? accentColor.withOpacity(0.26)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            border: action.selected
-                ? Border.all(
-                    color: accentColor.withOpacity(0.85),
-                  )
-                : null,
-          ),
-          child: Center(
-            child: captionText.isEmpty
-                ? Icon(action.icon)
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(action.icon, size: 19),
-                      const SizedBox(height: 2),
-                      SizedBox(
-                        width: 44,
-                        height: 12,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            captionText,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              height: 1.05,
-                              fontWeight: FontWeight.w600,
-                              color: action.foregroundColor ??
-                                  Colors.white.withOpacity(0.92),
+          iconSize: 20,
+          color: action.foregroundColor ?? Colors.white,
+          splashRadius: 24,
+          icon: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 46,
+            height: 45,
+            decoration: BoxDecoration(
+              color: action.selected
+                  ? accentColor.withOpacity(0.26)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(13),
+              border: action.selected
+                  ? Border.all(
+                      color: accentColor.withOpacity(0.85),
+                    )
+                  : null,
+            ),
+            child: Center(
+              child: captionText.isEmpty
+                  ? Icon(action.icon)
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(action.icon, size: 19),
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          width: 42,
+                          height: 12,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              captionText,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                height: 1.05,
+                                fontWeight: FontWeight.w600,
+                                color: action.foregroundColor ??
+                                    Colors.white.withOpacity(0.92),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -218,21 +233,39 @@ class CapsuleEdgeSidebar extends StatelessWidget {
     final barColor = dragging
         ? Colors.white.withOpacity(0.95)
         : (expanded ? accentColor.withOpacity(0.92) : handleColor);
-    final barWidth = expanded ? 18.0 : 16.0;
+
+    final gestures = <Type, GestureRecognizerFactory>{
+      TapGestureRecognizer:
+          GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+        () => TapGestureRecognizer(),
+        (TapGestureRecognizer instance) {
+          instance.onTap = onToggle;
+        },
+      ),
+      if (onLongPressStart != null ||
+          onLongPressMoveUpdate != null ||
+          onLongPressEnd != null)
+        LongPressGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(duration: longPressDuration),
+          (LongPressGestureRecognizer instance) {
+            instance.onLongPressStart = onLongPressStart;
+            instance.onLongPressMoveUpdate = onLongPressMoveUpdate;
+            instance.onLongPressEnd = onLongPressEnd;
+          },
+        ),
+    };
 
     return Semantics(
       button: true,
       label: expanded ? collapseLabel : expandLabel,
-      child: GestureDetector(
+      child: RawGestureDetector(
         key: _handleKey,
         behavior: HitTestBehavior.opaque,
-        onTap: onToggle,
-        onLongPressStart: onLongPressStart,
-        onLongPressMoveUpdate: onLongPressMoveUpdate,
-        onLongPressEnd: onLongPressEnd,
+        gestures: gestures,
         child: SizedBox(
-          width: expanded ? expandedWidth : collapsedWidth,
-          height: gripHeight,
+          width: expandedWidth,
+          height: gripHeight - 2,
           child: Center(
             child: Column(
               key: ValueKey('capsule-sidebar-${edge.name}-triple-bars'),
@@ -241,14 +274,14 @@ class CapsuleEdgeSidebar extends StatelessWidget {
                 for (var i = 0; i < 3; i++) ...[
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 140),
-                    width: barWidth,
+                    width: expanded ? 20.0 : 18.0,
                     height: 2.1,
                     decoration: BoxDecoration(
                       color: barColor,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  if (i < 2) const SizedBox(height: 3.6),
+                  if (i < 2) const SizedBox(height: 3.4),
                 ],
               ],
             ),
@@ -267,6 +300,7 @@ class CapsuleSidebarLayer extends StatefulWidget {
     required this.rightActions,
     this.leftYFraction = 0.5,
     this.rightYFraction = 0.5,
+    this.longPressDuration = const Duration(milliseconds: 200),
     this.onPositionChanged,
     this.onActionTapOrigin,
     this.expandLabel = 'Show toolbar',
@@ -281,6 +315,7 @@ class CapsuleSidebarLayer extends StatefulWidget {
   final List<CapsuleSidebarAction> rightActions;
   final double leftYFraction;
   final double rightYFraction;
+  final Duration longPressDuration;
   final void Function(CapsuleSidebarEdge edge, double yFraction)?
       onPositionChanged;
   final ValueChanged<Offset>? onActionTapOrigin;
@@ -297,7 +332,8 @@ class CapsuleSidebarLayer extends StatefulWidget {
 class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
   static const double _verticalPadding = 8.0;
 
-  CapsuleSidebarEdge? _openEdge;
+  /// 左右两侧独立展开，允许同时打开
+  final Set<CapsuleSidebarEdge> _openEdges = {};
   CapsuleSidebarEdge? _draggingEdge;
   late double _leftYFraction;
   late double _rightYFraction;
@@ -314,7 +350,7 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
   void didUpdateWidget(covariant CapsuleSidebarLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.visible) {
-      _openEdge = null;
+      _openEdges.clear();
       _draggingEdge = null;
     }
     if (_draggingEdge != CapsuleSidebarEdge.left &&
@@ -342,23 +378,31 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
   void _toggle(CapsuleSidebarEdge edge) {
     if (_draggingEdge != null) return;
     setState(() {
-      // 左右两侧严格互斥：打开一侧自动收起另一侧
-      _openEdge = _openEdge == edge ? null : edge;
+      if (!_openEdges.remove(edge)) {
+        _openEdges.add(edge);
+      }
     });
   }
 
-  void _close() {
-    if (_openEdge == null) return;
-    setState(() => _openEdge = null);
+  void _closeEdge(CapsuleSidebarEdge edge) {
+    if (!_openEdges.contains(edge)) return;
+    setState(() => _openEdges.remove(edge));
   }
 
-  void _runAction(VoidCallback action) {
-    _close();
+  void _closeAll() {
+    if (_openEdges.isEmpty) return;
+    setState(() => _openEdges.clear());
+  }
+
+  void _runAction(CapsuleSidebarEdge edge, VoidCallback action) {
+    _closeEdge(edge);
     action();
   }
 
   List<CapsuleSidebarAction> _withAutoClose(
-      List<CapsuleSidebarAction> actions) {
+    CapsuleSidebarEdge edge,
+    List<CapsuleSidebarAction> actions,
+  ) {
     return [
       for (final action in actions)
         CapsuleSidebarAction(
@@ -367,15 +411,15 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
           foregroundColor: action.foregroundColor,
           caption: action.caption,
           selected: action.selected,
-          onPressed: () => _runAction(action.onPressed),
+          onPressed: () => _runAction(edge, action.onPressed),
         ),
     ];
   }
 
   void _onLongPressStart(CapsuleSidebarEdge edge) {
-    HapticFeedback.mediumImpact();
+    HapticFeedback.selectionClick();
     setState(() {
-      _openEdge = null;
+      _openEdges.remove(edge);
       _draggingEdge = edge;
       _dragStartFraction = _fractionFor(edge);
     });
@@ -419,8 +463,7 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
     required List<CapsuleSidebarAction> actions,
     required double maxHeight,
   }) {
-    if (actions.isEmpty) return const SizedBox.shrink();
-    final isExpanded = _openEdge == edge;
+    final isExpanded = _openEdges.contains(edge);
     final isDragging = _draggingEdge == edge;
     final availableForCapsule =
         (maxHeight - _verticalPadding * 2).clamp(32.0, double.infinity);
@@ -444,7 +487,11 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
       yFraction: _fractionFor(edge),
     );
 
-    return Positioned(
+    return AnimatedPositioned(
+      duration: isDragging
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       left: edge == CapsuleSidebarEdge.left ? 6 : null,
       right: edge == CapsuleSidebarEdge.right ? 6 : null,
       top: top,
@@ -453,7 +500,8 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
         expanded: isExpanded,
         dragging: isDragging,
         maxHeight: availableForCapsule,
-        actions: _withAutoClose(actions),
+        longPressDuration: widget.longPressDuration,
+        actions: _withAutoClose(edge, actions),
         onToggle: () => _toggle(edge),
         onActionTapOrigin: widget.onActionTapOrigin,
         onLongPressStart: (_) => _onLongPressStart(edge),
@@ -479,12 +527,12 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
           child: Stack(
             key: const ValueKey('capsule-sidebar-layer'),
             children: [
-              if (_openEdge != null)
+              if (_openEdges.isNotEmpty)
                 Positioned.fill(
                   child: Listener(
                     key: const ValueKey('capsule-sidebar-dismiss-layer'),
                     behavior: HitTestBehavior.translucent,
-                    onPointerDown: (_) => _close(),
+                    onPointerDown: (_) => _closeAll(),
                   ),
                 ),
               if (widget.leftActions.isNotEmpty)

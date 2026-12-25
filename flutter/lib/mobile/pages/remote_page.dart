@@ -107,6 +107,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
+  final List<Timer> _immersiveTimers = [];
 
   final _blockableOverlayState = BlockableOverlayState();
 
@@ -148,7 +149,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       forceRelay: widget.forceRelay,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+      _restoreImmersiveSystemUi();
       gFFI.dialogManager
           .showLoading(translate('Connecting...'), onCancel: closeConnection);
     });
@@ -235,6 +236,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     await gFFI.close();
     _timer?.cancel();
     _iosKeyboardWorkaroundTimer?.cancel();
+    _cancelImmersiveTimers();
     gFFI.dialogManager.dismissAll();
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
@@ -275,10 +277,55 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
   }
 
+  void _cancelImmersiveTimers() {
+    for (final t in _immersiveTimers) {
+      t.cancel();
+    }
+    _immersiveTimers.clear();
+  }
+
+  /// Android 11+ / HyperOS 在软键盘退场后经常残留顶部状态栏，
+  /// 使用 immersiveSticky 并在退场动画窗口内多次补调以可靠恢复全屏。
+  void _restoreImmersiveSystemUi() {
+    _cancelImmersiveTimers();
+    if (_useCapsuleSidebar) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      for (final delay in const [
+        Duration(milliseconds: 120),
+        Duration(milliseconds: 350),
+      ]) {
+        _immersiveTimers.add(Timer(delay, () {
+          if (!mounted || _isMobileKeyboardVisible) return;
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        }));
+      }
+    } else {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+    }
+  }
+
+  void _dismissSoftKeyboard() {
+    _timer?.cancel();
+    _showEdit = false;
+    _mobileFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod('TextInput.hide'));
+    if (gFFI.chatModel.chatWindowOverlayEntry == null &&
+        gFFI.ffiModel.pi.version.isNotEmpty) {
+      gFFI.invokeMethod("enable_soft_keyboard", false);
+    }
+    _physicalFocusNode.requestFocus();
+    _restoreImmersiveSystemUi();
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+      if (!_isMobileKeyboardVisible) {
+        _restoreImmersiveSystemUi();
+      }
     } else if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
@@ -342,12 +389,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void onSoftKeyboardChanged(bool visible) {
     if (!visible) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+      if (_useCapsuleSidebar) {
+        _showEdit = false;
+        _mobileFocusNode.unfocus();
+        FocusManager.instance.primaryFocus?.unfocus();
+        unawaited(SystemChannels.textInput.invokeMethod('TextInput.hide'));
+        _physicalFocusNode.requestFocus();
+      }
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
       if (gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         gFFI.invokeMethod("enable_soft_keyboard", false);
       }
+      _restoreImmersiveSystemUi();
 
       // Workaround for iOS: physical keyboard input fails after virtual keyboard is hidden
       // https://github.com/flutter/flutter/issues/39900
@@ -368,6 +422,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _iosKeyboardWorkaroundTimer = null;
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted) return;
+        _cancelImmersiveTimers();
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
         _mobileFocusNode.requestFocus();
@@ -780,7 +836,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
     final showActionButton = _showGestureHelp ||
-        keyboardIsVisible ||
+        (!_useCapsuleSidebar && keyboardIsVisible) ||
         (!_useCapsuleSidebar && !_showBar);
 
     return WillPopScope(
@@ -806,18 +862,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   ),
                   backgroundColor: MyTheme.accent,
                   onPressed: () {
-                    setState(() {
-                      if (keyboardIsVisible) {
-                        _showEdit = false;
-                        gFFI.invokeMethod("enable_soft_keyboard", false);
-                        _mobileFocusNode.unfocus();
-                        _physicalFocusNode.requestFocus();
-                      } else if (_showGestureHelp) {
-                        _showGestureHelp = false;
-                      } else {
-                        _showBar = !_showBar;
-                      }
-                    });
+                    if (keyboardIsVisible) {
+                      _dismissSoftKeyboard();
+                    } else if (_showGestureHelp) {
+                      setState(() => _showGestureHelp = false);
+                    } else {
+                      setState(() => _showBar = !_showBar);
+                    }
                   }),
           bottomNavigationBar: Obx(() => Stack(
                 alignment: Alignment.bottomCenter,
@@ -1019,14 +1070,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
-        Obx(() {
-          final chatKeyboardRequested =
-              gFFI.chatModel.softKeyboardRequested.value;
-          return KeyHelpTools(
-              keyboardIsVisible: keyboardVisibilityController.isVisible &&
-                  (_showEdit || chatKeyboardRequested),
-              showGestureHelp: _showGestureHelp);
-        }),
+        if (!_useCapsuleSidebar)
+          Obx(() {
+            final chatKeyboardRequested =
+                gFFI.chatModel.softKeyboardRequested.value;
+            return KeyHelpTools(
+                keyboardIsVisible: keyboardVisibilityController.isVisible &&
+                    (_showEdit || chatKeyboardRequested),
+                showGestureHelp: _showGestureHelp);
+          }),
+        if (_useCapsuleSidebar && _isMobileKeyboardVisible)
+          Positioned.fill(
+            child: Listener(
+              key: const ValueKey('violet-keyboard-dismiss-layer'),
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _dismissSoftKeyboard(),
+            ),
+          ),
         if (showCursorPaint) CursorPaint(widget.id),
         if (gFFI.ffiModel.touchMode)
           FloatingMouse(

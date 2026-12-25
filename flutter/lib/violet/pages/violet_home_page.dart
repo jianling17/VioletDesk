@@ -772,7 +772,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
     final scanning = _dataSource.isScanningLan;
     final badgeText = scanning
         ? '扫描中…'
-        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '免账号直连');
+        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '');
     final badgeColor = lanDevices.isNotEmpty ? p.statusOnline : p.accent;
 
     return AnimatedSize(
@@ -832,51 +832,34 @@ class _VioletHomePageState extends State<VioletHomePage> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      color: badgeColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                if (badgeText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const Spacer(),
-                if (expanded) ...[
-                  IconButton(
-                    key: const ValueKey('violet-home-lan-scan'),
-                    tooltip: '重新扫描同网设备',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: scanning ? null : () => _dataSource.scanLan(),
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      size: 19,
-                      color: scanning
-                          ? p.textMuted.withOpacity(0.45)
-                          : p.textMuted,
-                    ),
-                  ),
-                  TextButton(
-                    key: const ValueKey('violet-home-lan-all'),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => _dataSource.openLanDevicesPage(context),
-                    child: const Text('全部'),
                   ),
                 ],
+                const Spacer(),
                 if (collapsible) ...[
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 6),
                   _buildCollapseToggleButton(
                     key: const ValueKey('violet-home-lan-toggle'),
                     palette: p,
@@ -888,7 +871,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
             ),
             if (expanded) ...[
               const SizedBox(height: 10),
-              if (lanDevices.isNotEmpty)
+              if (lanDevices.isNotEmpty) ...[
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -903,12 +886,13 @@ class _VioletHomePageState extends State<VioletHomePage> {
                       ],
                     ],
                   ),
-                )
-              else ...[
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
                 Text(
                   scanning
                       ? '正在搜寻同一 Wi‑Fi 下的电脑…'
-                      : '与电脑连在同一 Wi‑Fi 时自动发现，点开即直连无需账号或中继。',
+                      : '与电脑连在同一 Wi‑Fi 时自动发现，点开即可直连。',
                   style: TextStyle(
                     color: p.textMuted,
                     fontSize: 12.2,
@@ -952,7 +936,42 @@ class _VioletHomePageState extends State<VioletHomePage> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
               ],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey('violet-home-lan-scan'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: scanning ? null : () => _dataSource.scanLan(),
+                    icon: const Icon(Icons.refresh_rounded, size: 15),
+                    label: Text(scanning ? '扫描中…' : '重新扫描'),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton.icon(
+                    key: const ValueKey('violet-home-lan-all'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _dataSource.openLanDevicesPage(context),
+                    icon: const Icon(Icons.devices_rounded, size: 15),
+                    label: const Text('全部同网设备'),
+                  ),
+                ],
+              ),
             ],
           ],
         ),

@@ -29,8 +29,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   int legacyOpened = 0;
 
   @override
-  bool get disableAccount => false;
-  @override
   bool get disableSettings => false;
   @override
   bool get hideServer => false;
@@ -41,10 +39,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   @override
   bool get hideWebSocket => false;
 
-  @override
-  String get accountLabel => '登录以同步地址簿与多端设备';
-  @override
-  bool get isLoggedIn => false;
   @override
   bool get isUsingPublicServer => true;
 
@@ -104,8 +98,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   @override
   Future<void> initialize() async {}
 
-  @override
-  void handleAccountTap(BuildContext context) {}
   @override
   void openServerConfig(BuildContext context) => serverOpened++;
   @override
@@ -255,6 +247,8 @@ void main() {
 
     expect(find.text('被控安全与后台驻留'), findsNothing);
     expect(find.text('开机自启被控服务'), findsNothing);
+    expect(find.text('登录账号'), findsNothing);
+    expect(find.byKey(const ValueKey('violet-setting-account')), findsNothing);
 
     expect(find.text('中继节点'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('violet-setting-server')));

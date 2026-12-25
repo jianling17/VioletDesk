@@ -18,7 +18,6 @@ class _FakeDevicesDataSource extends VioletDevicesDataSource {
       _peer('111222333', alias: '主力台式机', platform: 'Windows', online: true),
     ],
     VioletDeviceTab.lan: [],
-    VioletDeviceTab.addressBook: [],
   };
 
   final Set<String> _favs = {'111222333'};
@@ -58,9 +57,6 @@ class _FakeDevicesDataSource extends VioletDevicesDataSource {
 
   @override
   Set<String> get favoriteIds => _favs;
-
-  @override
-  bool get isLoggedIn => false;
 
   @override
   Future<void> loadTab(VioletDeviceTab tab) async {

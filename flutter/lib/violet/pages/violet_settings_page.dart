@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
-import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/mobile/pages/mobile_keyboard_shortcuts_page.dart';
@@ -32,15 +31,12 @@ class VioletSelectOption {
 }
 
 abstract class VioletSettingsDataSource extends ChangeNotifier {
-  bool get disableAccount;
   bool get disableSettings;
   bool get hideServer;
   bool get hideProxy;
   bool get hideNetwork;
   bool get hideWebSocket;
 
-  String get accountLabel;
-  bool get isLoggedIn;
   bool get isUsingPublicServer;
 
   bool get defaultTouchMode;
@@ -72,7 +68,6 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   Future<void> initialize();
 
-  void handleAccountTap(BuildContext context);
   void openServerConfig(BuildContext context);
   void openRelayDiagnostics(BuildContext context) {}
   void openProxyConfig(BuildContext context);
@@ -142,9 +137,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   }
 
   @override
-  bool get disableAccount => bind.isDisableAccount();
-
-  @override
   bool get disableSettings => bind.isDisableSettings();
 
   @override
@@ -163,14 +155,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   bool get hideWebSocket =>
       bind.mainGetBuildinOption(key: kOptionHideWebSocketSetting) == 'Y' ||
       isWeb;
-
-  @override
-  bool get isLoggedIn => gFFI.userModel.userName.value.isNotEmpty;
-
-  @override
-  String get accountLabel => isLoggedIn
-      ? gFFI.userModel.accountLabelWithHandle
-      : '登录以同步地址簿与多端设备';
 
   @override
   bool get isUsingPublicServer => _isUsingPublicServer;
@@ -323,15 +307,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
       if (h264) const VioletSelectOption(value: 'h264', label: 'H.264 (硬解)'),
       if (h265) const VioletSelectOption(value: 'h265', label: 'H.265 / HEVC'),
     ];
-  }
-
-  @override
-  void handleAccountTap(BuildContext context) {
-    if (!isLoggedIn) {
-      loginDialog();
-    } else {
-      logOutConfirmDialog();
-    }
   }
 
   @override
@@ -767,6 +742,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
     final showServer =
         !_ds.disableSettings && !_ds.hideNetwork && !_ds.hideServer;
     final showProxy = !_ds.hideNetwork && !_ds.hideProxy;
+    if (!showServer && !showProxy) return const SizedBox.shrink();
 
     return Container(
       decoration: BoxDecoration(
@@ -776,83 +752,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
       ),
       child: Column(
         children: [
-          if (!_ds.disableAccount)
-            InkWell(
-              key: const ValueKey('violet-setting-account'),
-              onTap: () => _ds.handleAccountTap(context),
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(VioletTheme.cardRadius + 2),
-                bottom: (!showServer && !showProxy)
-                    ? Radius.circular(VioletTheme.cardRadius + 2)
-                    : Radius.zero,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 14, 15),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        gradient: p.accentGradient,
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: Icon(
-                        _ds.isLoggedIn
-                            ? Icons.verified_user_rounded
-                            : Icons.person_rounded,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _ds.isLoggedIn ? _ds.accountLabel : '登录账号',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _ds.isLoggedIn
-                                ? '点击管理或退出当前账号'
-                                : _ds.accountLabel,
-                            style: TextStyle(color: p.textMuted, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: p.accentSoft,
-                        borderRadius:
-                            BorderRadius.circular(VioletTheme.pillRadius),
-                      ),
-                      child: Text(
-                        _ds.isLoggedIn ? '退出' : '登录',
-                        style: TextStyle(
-                          color: p.accent,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (!_ds.disableAccount && (showServer || showProxy))
-            Divider(height: 1, color: p.borderSubtle),
           if (showServer)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),

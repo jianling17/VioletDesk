@@ -188,7 +188,7 @@ void main() {
         .getTopLeft(find.byKey(const ValueKey('violet-home-connect-card')))
         .dy;
     expect(lanTop, lessThan(connectTop));
-    expect(find.text('免账号直连'), findsOneWidget);
+    expect(find.text('免账号直连'), findsNothing);
 
     final scanBtn = find.byKey(const ValueKey('violet-home-lan-scan-btn'));
     await tester.ensureVisible(scanBtn);
@@ -266,5 +266,30 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('violet-confirm-legacy-ui')));
     await tester.pumpAndSettle();
     expect(switchedToLegacy, isTrue);
+  });
+
+  testWidgets('expanding LAN card on 360dp narrow phone does not overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final ds = _FakeHomeDataSource(lastId: '987654321');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VioletTheme.dark,
+        home: VioletHomePage(dataSource: ds),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('violet-home-lan-toggle')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('violet-home-lan-scan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('violet-home-lan-all')), findsOneWidget);
   });
 }

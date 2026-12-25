@@ -8,12 +8,11 @@ import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
-enum VioletDeviceTab { recent, favorite, lan, addressBook }
+enum VioletDeviceTab { recent, favorite, lan }
 
 abstract class VioletDevicesDataSource extends ChangeNotifier {
   List<Peer> peersFor(VioletDeviceTab tab);
   Set<String> get favoriteIds;
-  bool get isLoggedIn;
   bool get isScanningLan => false;
 
   Future<void> loadTab(VioletDeviceTab tab);
@@ -89,7 +88,6 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
     gFFI.recentPeersModel.addListener(_safeNotify);
     gFFI.favoritePeersModel.addListener(_safeNotify);
     gFFI.lanPeersModel.addListener(_safeNotify);
-    gFFI.abModel.peersModel.addListener(_safeNotify);
   }
 
   @override
@@ -101,16 +99,11 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
         return gFFI.favoritePeersModel.peers;
       case VioletDeviceTab.lan:
         return gFFI.lanPeersModel.peers;
-      case VioletDeviceTab.addressBook:
-        return gFFI.abModel.peersModel.peers;
     }
   }
 
   @override
   Set<String> get favoriteIds => _favIds;
-
-  @override
-  bool get isLoggedIn => gFFI.userModel.isLogin;
 
   @override
   bool get isScanningLan => _isScanningLan;
@@ -131,11 +124,6 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
       case VioletDeviceTab.lan:
         await bind.mainLoadLanPeers();
         _triggerLanDiscovery();
-        break;
-      case VioletDeviceTab.addressBook:
-        if (isLoggedIn) {
-          await gFFI.abModel.pullAb(force: null, quiet: true);
-        }
         break;
     }
     _safeNotify();
@@ -187,9 +175,6 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
         await bind.mainRemoveDiscovered(id: peer.id);
         await bind.mainLoadLanPeers();
         break;
-      case VioletDeviceTab.addressBook:
-        await gFFI.abModel.deletePeers([peer.id]);
-        break;
     }
     _safeNotify();
   }
@@ -218,7 +203,6 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
       gFFI.recentPeersModel.removeListener(_safeNotify);
       gFFI.favoritePeersModel.removeListener(_safeNotify);
       gFFI.lanPeersModel.removeListener(_safeNotify);
-      gFFI.abModel.peersModel.removeListener(_safeNotify);
     }
     super.dispose();
   }
@@ -281,8 +265,6 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
         return '收藏';
       case VioletDeviceTab.lan:
         return '局域网';
-      case VioletDeviceTab.addressBook:
-        return '地址簿';
     }
   }
 
@@ -454,7 +436,7 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
             child: Text(
               scanning
                   ? '正在扫描同一 Wi‑Fi 下的设备…'
-                  : '同网设备点开即直连，无需账号或中继服务器',
+                  : '同网设备点开即可直连，不经中继服务器',
               style: TextStyle(color: p.textPrimary, fontSize: 12.2),
             ),
           ),
@@ -536,9 +518,7 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
         ),
         const SizedBox(height: 10),
         Text(
-          _tab == VioletDeviceTab.addressBook && !_ds.isLoggedIn
-              ? '登录账号后可查看云端地址簿'
-              : '暂无匹配的设备记录',
+          '暂无匹配的设备记录',
           style: TextStyle(color: p.textMuted, fontSize: 13.5),
         ),
       ],
