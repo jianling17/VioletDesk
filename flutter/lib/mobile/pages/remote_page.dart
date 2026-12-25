@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
+import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
@@ -93,6 +94,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
+  bool _showVioletShortcutBar = false;
+  final VioletShortcutController _violetShortcutController =
+      VioletShortcutController();
   String _value = '';
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
@@ -190,6 +194,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_releaseAllVioletModifiers());
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -200,6 +205,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
+    _violetShortcutController.dispose();
     gFFI.dialogManager.hideMobileActionsOverlay(store: false);
     gFFI.inputModel.listenToMouse(false);
     gFFI.imageModel.disposeImage();
@@ -225,10 +231,43 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     gFFI.chatModel.onVoiceCallClosed("End connection");
   }
 
+  Future<void> _sendVioletKey({
+    required String name,
+    bool down = false,
+    bool press = true,
+    bool alt = false,
+    bool ctrl = false,
+    bool shift = false,
+    bool command = false,
+  }) =>
+      sendVioletKeyToFfi(
+        gFFI,
+        name: name,
+        down: down,
+        press: press,
+        alt: alt,
+        ctrl: ctrl,
+        shift: shift,
+        command: command,
+      );
+
+  Future<void> _releaseAllVioletModifiers({bool notify = false}) async {
+    if (!_violetShortcutController.hasLockedModifiers) return;
+    final released = await _violetShortcutController.releaseAll(_sendVioletKey);
+    if (notify && released.isNotEmpty && mounted) {
+      showToast('已自动松开 ${released.join(' + ')}');
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_releaseAllVioletModifiers());
     }
   }
 
@@ -464,6 +503,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _openKeyboardUnlocked() {
+    unawaited(_releaseAllVioletModifiers(notify: true));
     inputModel.keyboardInputAllowed = true;
     gFFI.invokeMethod("enable_soft_keyboard", true);
     // destroy first, so that our _value trick can work
@@ -505,6 +545,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _toggleAndroidControlMode(FfiModel ffiModel) {
+    HapticFeedback.selectionClick();
+    unawaited(_releaseAllVioletModifiers(notify: true));
     final enterTouchMode = !ffiModel.touchMode;
     if (inputModel.relativeMouseMode.value) {
       inputModel.setRelativeMouseMode(false);
@@ -520,6 +562,41 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     showToast(translate(enterTouchMode ? 'Touch mode' : 'Mouse mode'));
   }
 
+  void _openVioletControlSheet(FfiModel ffiModel) {
+    setState(() => _showEdit = false);
+    showVioletRemoteControlSheet(
+      context,
+      peerId: widget.id,
+      ffi: gFFI,
+      shortcutBarVisible: _showVioletShortcutBar,
+      lockedModifierLabels: _violetShortcutController.lockedLabels,
+      onReleaseAllKeys: () =>
+          unawaited(_releaseAllVioletModifiers(notify: true)),
+      onToggleControlMode: () => _toggleAndroidControlMode(ffiModel),
+      onToggleShortcutBar: () {
+        final next = !_showVioletShortcutBar;
+        if (!next) {
+          unawaited(_releaseAllVioletModifiers(notify: true));
+        }
+        setState(() {
+          _showEdit = false;
+          _showVioletShortcutBar = next;
+        });
+      },
+      onOpenKeyboard: () {
+        unawaited(_releaseAllVioletModifiers(notify: true));
+        setState(() => _showVioletShortcutBar = false);
+        openKeyboard();
+      },
+      onOpenChat: () => onPressedTextChat(widget.id),
+      onDisconnect: () {
+        unawaited(_releaseAllVioletModifiers());
+        clientClose(sessionId, gFFI);
+      },
+      onOpenLegacyActions: () => showActions(widget.id),
+    );
+  }
+
   List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) {
     return [
       CapsuleSidebarAction(
@@ -531,18 +608,34 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) !=
           'Y')
         CapsuleSidebarAction(
-          icon: Icons.tv,
-          label: translate('Display'),
+          icon: Icons.tune_rounded,
+          label: '控制面板',
+          onPressed: () => _openVioletControlSheet(ffiModel),
+        ),
+      if (!ffiModel.viewOnly && ffiModel.keyboard)
+        CapsuleSidebarAction(
+          icon: Icons.keyboard_command_key_rounded,
+          label: '组合键',
+          selected: _showVioletShortcutBar,
           onPressed: () {
-            setState(() => _showEdit = false);
-            showOptions(context, widget.id, gFFI.dialogManager);
+            final next = !_showVioletShortcutBar;
+            if (!next) {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+            }
+            setState(() {
+              _showEdit = false;
+              _showVioletShortcutBar = next;
+            });
           },
         ),
       if (!ffiModel.viewOnly && ffiModel.keyboard)
         CapsuleSidebarAction(
           icon: Icons.keyboard,
           label: translate('Keyboard'),
-          onPressed: openKeyboard,
+          onPressed: () {
+            setState(() => _showVioletShortcutBar = false);
+            openKeyboard();
+          },
         ),
       CapsuleSidebarAction(
         icon: Icons.message,
@@ -555,14 +648,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) {
     final actions = <CapsuleSidebarAction>[];
     if (!ffiModel.viewOnly && ffiModel.keyboard) {
-      final modeLabel =
-          translate(ffiModel.touchMode ? 'Touch mode' : 'Mouse mode');
+      final modeLabel = ffiModel.touchMode ? '触屏' : '触控板';
       actions.add(CapsuleSidebarAction(
         icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
         label: modeLabel,
         caption: modeLabel,
         selected: true,
         onPressed: () => _toggleAndroidControlMode(ffiModel),
+      ));
+      actions.add(CapsuleSidebarAction(
+        icon: Icons.fit_screen_rounded,
+        label: '还原缩放',
+        onPressed: () => gFFI.canvasModel.reset(),
+      ));
+      actions.add(CapsuleSidebarAction(
+        icon: Icons.help_outline_rounded,
+        label: '手势指南',
+        onPressed: () => showVioletGestureGuideDialog(context),
       ));
       if (ffiModel.isPeerAndroid) {
         actions.add(CapsuleSidebarAction(
@@ -575,11 +677,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
     actions.add(CapsuleSidebarAction(
       icon: Icons.more_vert,
-      label: translate('More'),
-      onPressed: () {
-        setState(() => _showEdit = false);
-        showActions(widget.id);
-      },
+      label: '更多控制',
+      onPressed: () => _openVioletControlSheet(ffiModel),
     ));
     return actions;
   }
@@ -594,6 +693,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
+        unawaited(_releaseAllVioletModifiers());
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -632,14 +732,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 children: [
                   gFFI.ffiModel.pi.isSet.isTrue &&
                           gFFI.ffiModel.waitForFirstImage.isTrue
-                      ? emptyOverlay(MyTheme.canvasColor)
+                      ? (_useCapsuleSidebar
+                          ? Offstage()
+                          : emptyOverlay(MyTheme.canvasColor))
                       : () {
                           gFFI.ffiModel.tryShowAndroidActionsOverlay();
                           return Offstage();
                         }(),
                   _bottomWidget(),
                   gFFI.ffiModel.pi.isSet.isFalse
-                      ? emptyOverlay(MyTheme.canvasColor)
+                      ? (_useCapsuleSidebar
+                          ? Offstage()
+                          : emptyOverlay(MyTheme.canvasColor))
                       : Offstage(),
                 ],
               )),
@@ -670,6 +774,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                         : _useTrackpadInput
                                             ? AndroidTrackpadRegion(
                                                 sink: FfiTrackpadInputSink(gFFI),
+                                                onHaptic: defaultTrackpadHaptic,
                                                 child: getBodyForMobile(),
                                               )
                                             : RawTouchGestureDetectorRegion(
@@ -851,6 +956,35 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             );
           }),
         ),
+        if (_useCapsuleSidebar &&
+            _showVioletShortcutBar &&
+            !gFFI.ffiModel.viewOnly &&
+            gFFI.ffiModel.keyboard &&
+            !_isMobileKeyboardVisible &&
+            !_showGestureHelp)
+          VioletRemoteShortcutBar.forFfi(
+            ffi: gFFI,
+            controller: _violetShortcutController,
+            onOpenSoftKeyboard: () {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+              setState(() => _showVioletShortcutBar = false);
+              openKeyboard();
+            },
+            onClose: () {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+              setState(() => _showVioletShortcutBar = false);
+            },
+          ),
+        Obx(() {
+          if (!_useCapsuleSidebar) return const SizedBox.shrink();
+          final connecting = gFFI.ffiModel.pi.isSet.isFalse ||
+              gFFI.ffiModel.waitForFirstImage.isTrue;
+          if (!connecting) return const SizedBox.shrink();
+          return VioletRemoteConnectingOverlay(
+            peerId: widget.id,
+            onCancel: () => clientClose(sessionId, gFFI),
+          );
+        }),
       ]);
 
   Widget getBodyForMobile() {
