@@ -1,182 +1,119 @@
+# VioletDesk · Violet 远程
+
 <p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
-  <a href="#raw-steps-to-build">Build</a> •
-  <a href="#how-to-build-with-docker">Docker</a> •
-  <a href="#file-structure">Structure</a> •
-  <a href="#screenshots">Screenshots</a><br>
-  [<a href="docs/README-UA.md">Українська</a>] | [<a href="docs/README-CS.md">česky</a>] | [<a href="docs/README-ZH.md">中文</a>] | [<a href="docs/README-HU.md">Magyar</a>] | [<a href="docs/README-ES.md">Español</a>] | [<a href="docs/README-FA.md">فارسی</a>] | [<a href="docs/README-FR.md">Français</a>] | [<a href="docs/README-DE.md">Deutsch</a>] | [<a href="docs/README-PL.md">Polski</a>] | [<a href="docs/README-ID.md">Indonesian</a>] | [<a href="docs/README-FI.md">Suomi</a>] | [<a href="docs/README-ML.md">മലയാളം</a>] | [<a href="docs/README-JP.md">日本語</a>] | [<a href="docs/README-NL.md">Nederlands</a>] | [<a href="docs/README-IT.md">Italiano</a>] | [<a href="docs/README-RU.md">Русский</a>] | [<a href="docs/README-PTPT.md">Português (Portugal)</a>] | [<a href="docs/README-PTBR.md">Português (Brasil)</a>] | [<a href="docs/README-EO.md">Esperanto</a>] | [<a href="docs/README-KR.md">한국어</a>] | [<a href="docs/README-AR.md">العربي</a>] | [<a href="docs/README-VN.md">Tiếng Việt</a>] | [<a href="docs/README-DA.md">Dansk</a>] | [<a href="docs/README-GR.md">Ελληνικά</a>] | [<a href="docs/README-TR.md">Türkçe</a>] | [<a href="docs/README-NO.md">Norsk</a>] | [<a href="docs/README-RO.md">Română</a>] | [<a href="docs/README-KA.md">ქართული</a>]<br>
-  <b>We need your help to translate this README, <a href="https://github.com/rustdesk/rustdesk/tree/master/src/lang">RustDesk UI</a> and <a href="https://github.com/rustdesk/doc.rustdesk.com">RustDesk Doc</a> to your native language</b>
+  <strong>基于 RustDesk 1.5.5 二次开发的跨平台远程桌面客户端</strong><br>
+  <strong>Cross-platform remote desktop client built on RustDesk 1.5.5</strong><br><br>
+  <a href="#中文说明">中文说明</a> •
+  <a href="#english">English</a> •
+  <a href="docs/violetdesk/BASELINE.md">构建基线 / Baseline</a> •
+  <a href="docs/violetdesk/ENVIRONMENT.md">开发环境 / Environment</a> •
+  <a href="docs/violetdesk/THIRD_PARTY.md">许可与合规 / License</a>
 </p>
 
-> [!Caution]
-> **Misuse Disclaimer:** <br>
-> The developers of RustDesk do not condone or support any unethical or illegal use of this software. Misuse, such as unauthorized access, control or invasion of privacy, is strictly against our guidelines. The authors are not responsible for any misuse of the application.
+> [!CAUTION]
+> **滥用免责声明 / Misuse Disclaimer**  
+> 本项目仅用于合法的远程协作、设备维护与技术研究。严禁将 VioletDesk 用于未经授权的访问、控制、隐私侵犯或其他违法违规行为；由此产生的任何后果由使用者自行承担。  
+> This project is intended strictly for authorized remote access, maintenance, and research. Unauthorized access, control, or privacy invasion is strictly prohibited.
 
+---
 
-Chat with us: [Discord](https://discord.gg/nDceKgxnkV) | [Twitter](https://twitter.com/rustdesk) | [Reddit](https://www.reddit.com/r/rustdesk) | [YouTube](https://www.youtube.com/@rustdesk)
+## 中文说明
 
-[![RustDesk Server Pro](https://img.shields.io/badge/RustDesk%20Server%20Pro-Advanced%20Features-blue)](https://rustdesk.com/pricing.html)
+### 命名与定位
 
-Yet another remote desktop solution, written in Rust. Works out of the box with no configuration required. You have full control of your data, with no concerns about security. You can use our rendezvous/relay server, [set up your own](https://rustdesk.com/server), or [write your own rendezvous/relay server](https://github.com/rustdesk/rustdesk-server-demo).
+| 项目 | 说明 |
+| --- | --- |
+| 仓库与工程名 | **VioletDesk**（全端统一品牌名） |
+| Android 中文显示名 | **Violet 远程** |
+| Android 目标包名 | `top.v1olet.violetdesk`（规划与原版 RustDesk 共存） |
+| 上游源码基线 | [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk)（提交 `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`） |
+| 开源许可证 | **AGPL-3.0**（完整保留上游版权与贡献历史，见 [`LICENSE`](LICENSE)） |
 
-![image](https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png)
+### 项目目标与开发方向
 
-RustDesk welcomes contribution from everyone. See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for help getting started.
+VioletDesk 在保留 RustDesk 核心引擎（Rust FFI、编解码、传输与自建中继能力）的前提下，重点重做移动端交互与界面体验：
 
-[**FAQ**](https://github.com/rustdesk/rustdesk/wiki/FAQ)
+- **独立移动端 UI 接管**（功能分支开发中，尚未合入 `main`）：统一采用深空灰 + 紫罗兰设计语言，重做主控台、分组设置、被控服务、设备列表、会话消息与扫码等页面。
+- **类 macOS / UU远程 操控体验**（功能分支开发中，尚未合入 `main`）：优化相对触控板指针曲线、三指拖移、自然滚动与惯性、双指缩放平移、三指横扫切窗以及悬浮快捷组合键条。
+- **可复现的基线与工具链**：记录 Windows x64 与 Android `arm64-v8a` 的完整依赖、构建步骤和校验哈希，便于持续迭代与合规分发。
 
-[**BINARY DOWNLOAD**](https://github.com/rustdesk/rustdesk/releases)
+> 当前 `main` 分支保持为可复现的 **RustDesk 1.5.5 基线 + 工程化文档与检查脚本**；上述 UI 与交互改造在独立功能分支开发验证后按切片合入。
 
-[**NIGHTLY BUILD**](https://github.com/rustdesk/rustdesk/releases/tag/nightly)
+### 分支结构
 
-[<img src="https://f-droid.org/badge/get-it-on.png"
-    alt="Get it on F-Droid"
-    height="80">](https://f-droid.org/en/packages/com.carriez.flutter_hbb)
-[<img src="https://flathub.org/api/badge?svg&locale=en"
-    alt="Get it on Flathub"
-    height="80">](https://flathub.org/apps/com.rustdesk.RustDesk)
+| 分支 | 用途 |
+| --- | --- |
+| `main` | VioletDesk 基线分支：构建记录、环境检查脚本、合规文档与项目说明 |
+| `upstream-sync` | 同步上游 RustDesk `1.5.5` 源码（`c8fcee54f`），保持只读跟踪 |
+| 功能分支（如 `feat/*`） | 独立开发移动端 UI 接管、胶囊侧边栏与手势交互，验证通过后合入 |
 
-## Dependencies
+### 文档导航
 
-Desktop versions use Flutter or Sciter (deprecated) for GUI. This tutorial is for Sciter only, since it is easier and more friendly to start. Check out our [CI](https://github.com/rustdesk/rustdesk/blob/master/.github/workflows/flutter-build.yml) for building the Flutter version.
+- [构建基线记录 (`BASELINE.md`)](docs/violetdesk/BASELINE.md)：Windows x64 与 Android `arm64-v8a` 基线构建结果、体积与 SHA-256 校验。
+- [开发环境与工具链 (`ENVIRONMENT.md`)](docs/violetdesk/ENVIRONMENT.md)：固定版本依赖与 Windows 主机交叉构建说明。
+- [测试与验收计划 (`TEST-PLAN.md`)](docs/violetdesk/TEST-PLAN.md)：真机、网络与中继验收清单（配置示例见 [`test-relay.env.example`](docs/violetdesk/test-relay.env.example)）。
+- [第三方组件与合规基线 (`THIRD_PARTY.md`)](docs/violetdesk/THIRD_PARTY.md)：依赖锁文件依据、AGPL-3.0 义务及敏感信息隔离规范。
+- 上游 RustDesk 原始中文说明：[`docs/README-ZH.md`](docs/README-ZH.md)
 
-Please download Sciter dynamic library yourself.
+### 环境检查与构建指引
 
-[Windows](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.win/x64/sciter.dll) |
-[Linux](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so) |
-[macOS](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.osx/libsciter.dylib)
+在 Windows PowerShell 中检查本机工具链（具体参数与依赖安装详见 [`ENVIRONMENT.md`](docs/violetdesk/ENVIRONMENT.md) 和 [`BASELINE.md`](docs/violetdesk/BASELINE.md)）：
 
-## Raw Steps to build
+```powershell
+# 仅检查工具链
+.\scripts\violetdesk\check-environment.ps1 -SkipDependencies
 
-- Prepare your Rust development env and C++ build env
+# Windows x64 可移植版基线构建
+.\.venv\Scripts\python.exe .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
 
-- Install [vcpkg](https://github.com/microsoft/vcpkg), and set `VCPKG_ROOT` env variable correctly
-
-  - Windows: vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static
-  - Linux/macOS: vcpkg install libvpx libyuv opus aom
-
-- run `cargo run`
-
-## [Build](https://rustdesk.com/docs/en/dev/build/)
-
-## How to Build on Linux
-
-### Ubuntu 18 (Debian 10)
-
-```sh
-sudo apt install -y zip g++ gcc git curl wget nasm yasm libgtk-3-dev clang libxcb-randr0-dev libxdo-dev \
-        libxfixes-dev libxcb-shape0-dev libxcb-xfixes0-dev libasound2-dev libpulse-dev cmake make \
-        libclang-dev ninja-build libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+# Android arm64-v8a 调试包构建（需先按基线文档准备原生依赖与 .so）
+cd flutter
+flutter build apk --debug --target-platform android-arm64 --split-per-abi
 ```
 
-### openSUSE Tumbleweed
+### 合规与隐私说明
 
-```sh
-sudo zypper install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libXfixes-devel cmake alsa-lib-devel gstreamer-devel gstreamer-plugins-base-devel xdotool-devel
+- 本仓库不保存真实服务器 IP、域名、密钥、账号密码或签名证书。
+- 分发修改后的二进制文件时，请严格遵循 AGPL-3.0 条款，同步提供对应源码与构建说明。
+
+---
+
+## English
+
+### Overview & Naming
+
+**VioletDesk** (Chinese mobile display name: **Violet 远程**) is a cross-platform remote desktop fork based on **[RustDesk 1.5.5](https://github.com/rustdesk/rustdesk)** (`c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`).
+
+- **Brand / Repository**: `VioletDesk` (unified across desktop and mobile)
+- **Android Chinese Display Name**: `Violet 远程`
+- **License**: **AGPL-3.0** — upstream copyrights, commit history, and [`LICENSE`](LICENSE) are preserved.
+
+### Direction
+
+VioletDesk keeps RustDesk's headless Rust engine (networking, codecs, FFI, and self-hosted relay support) while redesigning the mobile client experience:
+
+- **Mobile UI Takeover** *(in active development on feature branches, not yet merged into `main`)*: a unified dark slate + violet theme covering the dashboard, grouped settings, host/service control, devices, chat, and QR scanner.
+- **Refined Trackpad & Remote Controls** *(in active development on feature branches)*: macOS/UU-style relative trackpad acceleration, three-finger drag, natural scrolling with inertia, pinch-to-zoom, three-finger swipe window switching, and a floating modifier/shortcut bar.
+- **Reproducible Baselines**: documented toolchains, dependency locks, build commands, and checksums for Windows x64 and Android `arm64-v8a`.
+
+### Branch Layout
+
+- `main`: reproducible RustDesk 1.5.5 baseline, VioletDesk docs, and environment check scripts.
+- `upstream-sync`: clean mirror of upstream RustDesk `1.5.5` (`c8fcee54f`).
+- `feat/*`: feature branches for UI takeover and mobile remote-control interactions.
+
+### Documentation
+
+- [`docs/violetdesk/BASELINE.md`](docs/violetdesk/BASELINE.md) — Windows x64 & Android `arm64-v8a` baseline build logs and SHA-256 hashes.
+- [`docs/violetdesk/ENVIRONMENT.md`](docs/violetdesk/ENVIRONMENT.md) — Pinned toolchains and cross-compilation notes.
+- [`docs/violetdesk/TEST-PLAN.md`](docs/violetdesk/TEST-PLAN.md) — Device and relay validation checklist.
+- [`docs/violetdesk/THIRD_PARTY.md`](docs/violetdesk/THIRD_PARTY.md) — Dependency sources, AGPL-3.0 compliance, and secrets policy.
+- Original upstream README (EN / ZH): [`docs/README-ZH.md`](docs/README-ZH.md) | [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)
+
+### Quick Environment Check
+
+```powershell
+.\scripts\violetdesk\check-environment.ps1 -SkipDependencies
 ```
 
-### Fedora 28 (CentOS 8)
-
-```sh
-sudo yum -y install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libxdo-devel libXfixes-devel pulseaudio-libs-devel cmake alsa-lib-devel gstreamer1-devel gstreamer1-plugins-base-devel
-```
-
-### Arch (Manjaro)
-
-```sh
-sudo pacman -Syu --needed unzip git cmake gcc curl wget yasm nasm zip make pkg-config clang gtk3 xdotool libxcb libxfixes alsa-lib pipewire
-```
-
-### Install vcpkg
-
-```sh
-git clone https://github.com/microsoft/vcpkg
-cd vcpkg
-git checkout 2023.04.15
-cd ..
-vcpkg/bootstrap-vcpkg.sh
-export VCPKG_ROOT=$HOME/vcpkg
-vcpkg/vcpkg install libvpx libyuv opus aom
-```
-
-### Fix libvpx (For Fedora)
-
-```sh
-cd vcpkg/buildtrees/libvpx/src
-cd *
-./configure
-sed -i 's/CFLAGS+=-I/CFLAGS+=-fPIC -I/g' Makefile
-sed -i 's/CXXFLAGS+=-I/CXXFLAGS+=-fPIC -I/g' Makefile
-make
-cp libvpx.a $HOME/vcpkg/installed/x64-linux/lib/
-cd
-```
-
-### Build
-
-```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source $HOME/.cargo/env
-git clone --recurse-submodules https://github.com/rustdesk/rustdesk
-cd rustdesk
-mkdir -p target/debug
-wget https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so
-mv libsciter-gtk.so target/debug
-VCPKG_ROOT=$HOME/vcpkg cargo run
-```
-
-## How to build with Docker
-
-Begin by cloning the repository and building the Docker container:
-
-```sh
-git clone https://github.com/rustdesk/rustdesk
-cd rustdesk
-git submodule update --init --recursive
-docker build -t "rustdesk-builder" .
-```
-
-Then, each time you need to build the application, run the following command:
-
-```sh
-docker run --rm -it -v $PWD:/home/user/rustdesk -v rustdesk-git-cache:/home/user/.cargo/git -v rustdesk-registry-cache:/home/user/.cargo/registry -e PUID="$(id -u)" -e PGID="$(id -g)" rustdesk-builder
-```
-
-Note that the first build may take longer before dependencies are cached, subsequent builds will be faster. Additionally, if you need to specify different arguments to the build command, you may do so at the end of the command in the `<OPTIONAL-ARGS>` position. For instance, if you wanted to build an optimized release version, you would run the command above followed by `--release`. The resulting executable will be available in the target folder on your system, and can be run with:
-
-```sh
-target/debug/rustdesk
-```
-
-Or, if you're running a release executable:
-
-```sh
-target/release/rustdesk
-```
-
-Please ensure that you run these commands from the root of the RustDesk repository, or the application may not find the required resources. Also note that other cargo subcommands such as `install` or `run` are not currently supported via this method as they would install or run the program inside the container instead of the host.
-
-## File Structure
-
-- **[libs/hbb_common](https://github.com/rustdesk/hbb_common)**: config, tcp/udp wrapper, and some other utility functions shared with the server
-- **[libs/base](https://github.com/rustdesk/rustdesk/tree/master/libs/base)**: protobuf, fs functions for file transfer, keyboard and platform code used only by this app
-- **[libs/scrap](https://github.com/rustdesk/rustdesk/tree/master/libs/scrap)**: screen capture and video codecs
-- **[libs/enigo](https://github.com/rustdesk/rustdesk/tree/master/libs/enigo)**: platform specific keyboard/mouse control
-- **[libs/clipboard](https://github.com/rustdesk/rustdesk/tree/master/libs/clipboard)**: file copy and paste implementation for Windows, Linux, macOS.
-- **[src/ui](https://github.com/rustdesk/rustdesk/tree/master/src/ui)**: obsolete Sciter UI (deprecated)
-- **[src/server](https://github.com/rustdesk/rustdesk/tree/master/src/server)**: audio/clipboard/input/video services, and network connections
-- **[src/client.rs](https://github.com/rustdesk/rustdesk/tree/master/src/client.rs)**: start a peer connection
-- **[src/rendezvous_mediator.rs](https://github.com/rustdesk/rustdesk/tree/master/src/rendezvous_mediator.rs)**: Communicate with [rustdesk-server](https://github.com/rustdesk/rustdesk-server), wait for remote direct (TCP hole punching) or relayed connection
-- **[src/platform](https://github.com/rustdesk/rustdesk/tree/master/src/platform)**: platform specific code
-- **[flutter](https://github.com/rustdesk/rustdesk/tree/master/flutter)**: Flutter code for desktop and mobile
-
-## Screenshots
-
-![Connection Manager](https://github.com/rustdesk/rustdesk/assets/28412477/db82d4e7-c4bc-4823-8e6f-6af7eadf7651)
-
-![Connected to a Windows PC](https://github.com/rustdesk/rustdesk/assets/28412477/9baa91e9-3362-4d06-aa1a-7518edcbd7ea)
-
-![File Transfer](https://github.com/rustdesk/rustdesk/assets/28412477/39511ad3-aa9a-4f8c-8947-1cce286a46ad)
-
-![TCP Tunneling](https://github.com/rustdesk/rustdesk/assets/28412477/78e8708f-e87e-4570-8373-1360033ea6c5)
-
+See [`docs/violetdesk/BASELINE.md`](docs/violetdesk/BASELINE.md) for full Windows and Android build instructions.
