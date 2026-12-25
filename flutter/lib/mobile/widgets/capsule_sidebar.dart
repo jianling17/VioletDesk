@@ -36,10 +36,10 @@ class CapsuleEdgeSidebar extends StatelessWidget {
 
   static const double collapsedWidth = 48;
   static const double collapsedHeight = 30;
-  static const double expandedWidth = 56;
+  static const double expandedWidth = 60;
   static const double gripHeight = 30;
-  static const double actionHeight = 48;
-  static const double expandedBottomPadding = 4;
+  static const double actionHeight = 52;
+  static const double expandedBottomPadding = 6;
 
   final CapsuleSidebarEdge edge;
   final bool expanded;
@@ -100,63 +100,73 @@ class CapsuleEdgeSidebar extends StatelessWidget {
                       children: [
                         _buildHandle(expanded: true),
                         for (final action in actions)
-                          SizedBox(
-                            width: expandedWidth,
-                            height: actionHeight,
-                            child: IconButton(
-                              tooltip: action.label,
-                              onPressed: action.onPressed,
-                              padding: EdgeInsets.zero,
-                              iconSize: 22,
-                              color: action.foregroundColor ?? Colors.white,
-                              splashRadius: 24,
-                              icon: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                width: action.caption == null ? 40 : 46,
-                                height: action.caption == null ? 40 : 42,
-                                decoration: BoxDecoration(
-                                  color: action.selected
-                                      ? accentColor.withOpacity(0.26)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: action.selected
-                                      ? Border.all(
-                                          color: accentColor.withOpacity(0.85),
-                                        )
-                                      : null,
-                                ),
-                                child: Center(
-                                  child: action.caption == null
-                                      ? Icon(action.icon)
-                                      : Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(action.icon, size: 18),
-                                            const SizedBox(height: 1),
-                                            SizedBox(
-                                              width: 40,
-                                              height: 11,
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Text(
-                                                  action.caption!,
-                                                  maxLines: 1,
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    height: 1,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: action
-                                                            .foregroundColor ??
-                                                        Colors.white,
+                          Builder(
+                            builder: (context) {
+                              final captionText =
+                                  (action.caption ?? action.label).trim();
+                              return SizedBox(
+                                width: expandedWidth,
+                                height: actionHeight,
+                                child: IconButton(
+                                  tooltip: action.label,
+                                  onPressed: action.onPressed,
+                                  padding: EdgeInsets.zero,
+                                  iconSize: 20,
+                                  color: action.foregroundColor ?? Colors.white,
+                                  splashRadius: 26,
+                                  icon: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 160),
+                                    width: 50,
+                                    height: 46,
+                                    decoration: BoxDecoration(
+                                      color: action.selected
+                                          ? accentColor.withOpacity(0.26)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: action.selected
+                                          ? Border.all(
+                                              color:
+                                                  accentColor.withOpacity(0.85),
+                                            )
+                                          : null,
+                                    ),
+                                    child: Center(
+                                      child: captionText.isEmpty
+                                          ? Icon(action.icon)
+                                          : Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(action.icon, size: 19),
+                                                const SizedBox(height: 2),
+                                                SizedBox(
+                                                  width: 44,
+                                                  height: 12,
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      captionText,
+                                                      maxLines: 1,
+                                                      style: TextStyle(
+                                                        fontSize: 9.5,
+                                                        height: 1.05,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: action
+                                                                .foregroundColor ??
+                                                            Colors.white
+                                                                .withOpacity(
+                                                                    0.92),
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
+                                              ],
                                             ),
-                                          ],
-                                        ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
                       ],
                     ),

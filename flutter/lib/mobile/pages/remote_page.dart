@@ -618,7 +618,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         setState(() => _showVioletShortcutBar = false);
         openKeyboard();
       },
-      onOpenChat: () => onPressedTextChat(widget.id),
       onDisconnect: () {
         unawaited(_releaseAllVioletModifiers());
         clientClose(sessionId, gFFI);
@@ -631,7 +630,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     return [
       CapsuleSidebarAction(
         icon: Icons.close,
-        label: translate('Close'),
+        label: '断开连接',
+        caption: '断开',
         foregroundColor: const Color(0xFFFF9A9A),
         onPressed: () => clientClose(sessionId, gFFI),
       ),
@@ -640,12 +640,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         CapsuleSidebarAction(
           icon: Icons.tune_rounded,
           label: '控制面板',
+          caption: '面板',
           onPressed: () => _openVioletControlSheet(ffiModel),
         ),
       if (!ffiModel.viewOnly && ffiModel.keyboard)
         CapsuleSidebarAction(
           icon: Icons.keyboard_command_key_rounded,
           label: '组合键',
+          caption: '组合键',
           selected: _showVioletShortcutBar,
           onPressed: () {
             final next = !_showVioletShortcutBar;
@@ -661,17 +663,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       if (!ffiModel.viewOnly && ffiModel.keyboard)
         CapsuleSidebarAction(
           icon: Icons.keyboard,
-          label: translate('Keyboard'),
+          label: '系统键盘',
+          caption: '键盘',
           onPressed: () {
             setState(() => _showVioletShortcutBar = false);
             openKeyboard();
           },
         ),
-      CapsuleSidebarAction(
-        icon: Icons.message,
-        label: translate('Chat'),
-        onPressed: () => onPressedTextChat(widget.id),
-      ),
     ];
   }
 
@@ -689,17 +687,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       actions.add(CapsuleSidebarAction(
         icon: Icons.fit_screen_rounded,
         label: '还原缩放',
+        caption: '还原',
         onPressed: () => gFFI.canvasModel.reset(),
       ));
       actions.add(CapsuleSidebarAction(
         icon: Icons.help_outline_rounded,
         label: '手势指南',
+        caption: '手势',
         onPressed: () => showVioletGestureGuideDialog(context),
       ));
       if (ffiModel.isPeerAndroid) {
         actions.add(CapsuleSidebarAction(
           icon: Icons.build,
           label: translate('Mobile Actions'),
+          caption: '安卓键',
           onPressed: () =>
               gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI),
         ));
@@ -715,6 +716,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     actions.add(CapsuleSidebarAction(
       icon: Icons.more_vert,
       label: '更多控制',
+      caption: '更多',
       onPressed: () => _openVioletControlSheet(ffiModel),
     ));
     return actions;

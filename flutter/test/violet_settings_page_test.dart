@@ -17,21 +17,12 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool _showTerminalExtraKeys = false;
   bool _allowWebSocket = false;
   bool _allowInsecureTlsFallback = false;
-  bool _disableUdp = false;
   bool _enableTcpPunch = true;
   bool _enableUdpPunch = true;
   bool _enableIpv6Punch = false;
   bool _enableWebrtc = false;
-  bool _startOnBoot = false;
-  bool _floatingWindowEnabled = true;
-  String _keepScreenOnMode = 'during-controlled';
-  bool _allowLanDiscovery = true;
-  bool _enableDirectIpAccess = false;
-  bool _enableAdaptiveBitrate = true;
-  bool _enableRecordSession = false;
   ThemeMode _themeMode = ThemeMode.dark;
   bool _autoRecordOutgoing = false;
-  bool _autoRecordIncoming = false;
 
   int serverOpened = 0;
   int relayDiagnosticsOpened = 0;
@@ -49,12 +40,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool get hideNetwork => false;
   @override
   bool get hideWebSocket => false;
-  @override
-  bool get hideSecurity => false;
-  @override
-  bool get incomingOnly => false;
-  @override
-  bool get outgoingOnly => false;
 
   @override
   String get accountLabel => '登录以同步地址簿与多端设备';
@@ -94,8 +79,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   @override
   bool get allowInsecureTlsFallback => _allowInsecureTlsFallback;
   @override
-  bool get disableUdp => _disableUdp;
-  @override
   bool get enableTcpPunch => _enableTcpPunch;
   @override
   bool get enableUdpPunch => _enableUdpPunch;
@@ -105,30 +88,9 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool get enableWebrtc => _enableWebrtc;
 
   @override
-  bool get startOnBoot => _startOnBoot;
-  @override
-  bool get floatingWindowEnabled => _floatingWindowEnabled;
-  @override
-  String get keepScreenOnMode => _keepScreenOnMode;
-  @override
-  bool get allowLanDiscovery => _allowLanDiscovery;
-  @override
-  bool get enableDirectIpAccess => _enableDirectIpAccess;
-  @override
-  String get localIpAddress => '192.168.1.20';
-  @override
-  String get directAccessPort => '';
-  @override
-  bool get enableAdaptiveBitrate => _enableAdaptiveBitrate;
-  @override
-  bool get enableRecordSession => _enableRecordSession;
-
-  @override
   ThemeMode get themeMode => _themeMode;
   @override
   bool get autoRecordOutgoing => _autoRecordOutgoing;
-  @override
-  bool get autoRecordIncoming => _autoRecordIncoming;
   @override
   String get videoSaveDirectory => '/Movies/VioletDesk';
 
@@ -136,8 +98,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   String get appVersion => '1.5.5';
   @override
   String get buildDate => '2026-12-25';
-  @override
-  String get localId => '123456789';
   @override
   String get fingerprint => 'ABCDEF1234567890FINGERPRINT';
 
@@ -226,12 +186,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   }
 
   @override
-  Future<void> setDisableUdp(bool disabled) async {
-    _disableUdp = disabled;
-    notifyListeners();
-  }
-
-  @override
   Future<void> setEnableTcpPunch(bool enabled) async {
     _enableTcpPunch = enabled;
     notifyListeners();
@@ -256,51 +210,6 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   }
 
   @override
-  Future<void> setStartOnBoot(bool enabled) async {
-    _startOnBoot = enabled;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setFloatingWindowEnabled(bool enabled) async {
-    _floatingWindowEnabled = enabled;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setKeepScreenOnMode(String mode) async {
-    _keepScreenOnMode = mode;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setAllowLanDiscovery(bool enabled) async {
-    _allowLanDiscovery = enabled;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setEnableDirectIpAccess(bool enabled) async {
-    _enableDirectIpAccess = enabled;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> editDirectAccessPort(BuildContext context) async {}
-
-  @override
-  Future<void> setEnableAdaptiveBitrate(bool enabled) async {
-    _enableAdaptiveBitrate = enabled;
-    notifyListeners();
-  }
-
-  @override
-  Future<void> setEnableRecordSession(bool enabled) async {
-    _enableRecordSession = enabled;
-    notifyListeners();
-  }
-
-  @override
   Future<void> setThemeMode(ThemeMode mode) async {
     _themeMode = mode;
     notifyListeners();
@@ -314,17 +223,11 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
     _autoRecordOutgoing = enabled;
     notifyListeners();
   }
-
-  @override
-  Future<void> setAutoRecordIncoming(bool enabled) async {
-    _autoRecordIncoming = enabled;
-    notifyListeners();
-  }
 }
 
 void main() {
   testWidgets(
-      'settings page handles gesture mode, trackpad speed, theme picker, and collapsible advanced group',
+      'settings page focuses on controller options, omits host section, and handles controls',
       (tester) async {
     final ds = _FakeSettingsDataSource();
     String? clipboardText;
@@ -349,6 +252,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('被控安全与后台驻留'), findsNothing);
+    expect(find.text('开机自启被控服务'), findsNothing);
 
     expect(find.text('中继节点'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('violet-setting-server')));
@@ -395,27 +301,27 @@ void main() {
     expect(ds.trackpadAccelerationEnabled, isFalse);
 
     // 滚动至外观主题并切换为浅色模式
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('violet-setting-theme')),
-      300,
-    );
-    await tester.tap(find.byKey(const ValueKey('violet-setting-theme')));
+    final themeFinder = find.byKey(const ValueKey('violet-setting-theme'));
+    await tester.scrollUntilVisible(themeFinder, 300);
+    await tester.ensureVisible(themeFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(themeFinder);
     await tester.pumpAndSettle();
     await tester.tap(find.text('浅色模式'));
     await tester.pumpAndSettle();
     expect(ds.themeMode, ThemeMode.light);
 
     // 高级网络与录制默认收起，点击后展开
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('violet-advanced-toggle')),
-      300,
-    );
+    final advFinder = find.byKey(const ValueKey('violet-advanced-toggle'));
+    await tester.scrollUntilVisible(advFinder, 300);
+    await tester.ensureVisible(advFinder);
+    await tester.pumpAndSettle();
     expect(find.text('TCP 打洞直连'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('violet-advanced-toggle')));
+    await tester.tap(advFinder);
     await tester.pumpAndSettle();
     expect(find.text('TCP 打洞直连'), findsOneWidget);
 
-    // 关于区进入原版全部设置与复制本机 ID
+    // 关于区进入原版全部设置与复制安全指纹
     final legacyFinder = find.byKey(const ValueKey('violet-open-legacy-settings'));
     await tester.scrollUntilVisible(legacyFinder, 300);
     await tester.ensureVisible(legacyFinder);
@@ -423,11 +329,11 @@ void main() {
     await tester.tap(legacyFinder);
     expect(ds.legacyOpened, 1);
 
-    final copyIdFinder = find.byKey(const ValueKey('violet-about-copy-id'));
-    await tester.ensureVisible(copyIdFinder);
+    final copyFpFinder = find.byKey(const ValueKey('violet-about-copy-fp'));
+    await tester.ensureVisible(copyFpFinder);
     await tester.pumpAndSettle();
-    await tester.tap(copyIdFinder);
+    await tester.tap(copyFpFinder);
     await tester.pumpAndSettle();
-    expect(clipboardText, '123 456 789');
+    expect(clipboardText, 'ABCDEF1234567890FINGERPRINT');
   });
 }

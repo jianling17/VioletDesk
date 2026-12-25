@@ -7,8 +7,6 @@ import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeHomeDataSource extends VioletHomeDataSource {
-  final String _localId = '123456789';
-  VioletServiceState _state = VioletServiceState.running;
   final List<VioletDeviceEntry> _recent = const [
     VioletDeviceEntry(id: '987654321', alias: '工作站', online: true),
     VioletDeviceEntry(id: '555666777', online: false),
@@ -16,30 +14,11 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   List<VioletDeviceEntry> _lan = const [];
 
   String? lastConnectedId;
-  String? copiedText;
-  int serverOpened = 0;
   int devicesOpened = 0;
   int lanDevicesOpened = 0;
   int lanScanCount = 0;
-  int chatOpened = 0;
-
-  @override
-  String get localDeviceId => _localId;
-
-  @override
-  VioletServiceState get serviceState => _state;
-
-  @override
-  String get serviceStatusLabel {
-    switch (_state) {
-      case VioletServiceState.running:
-        return '被控已就绪';
-      case VioletServiceState.connecting:
-        return '连接中';
-      case VioletServiceState.stopped:
-        return '服务未启动';
-    }
-  }
+  int relayOpened = 0;
+  int qrOpened = 0;
 
   @override
   List<VioletDeviceEntry> get recentDevices => _recent;
@@ -49,12 +28,6 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
 
   @override
   bool get showSettingsScanAction => false;
-
-  @override
-  bool get incomingOnly => false;
-
-  @override
-  bool get outgoingOnly => false;
 
   @override
   Future<void> initialize() async {}
@@ -74,16 +47,7 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   }
 
   @override
-  Future<void> copyLocalId(BuildContext context) async {
-    copiedText = _localId;
-    showVioletToast(context, '已复制本机 ID');
-  }
-
-  @override
   Widget buildSettingsPage() => const Center(child: Text('模拟设置页'));
-
-  @override
-  void openServerPage(BuildContext context) => serverOpened++;
 
   @override
   void openDevicesPage(BuildContext context) => devicesOpened++;
@@ -92,15 +56,13 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   void openLanDevicesPage(BuildContext context) => lanDevicesOpened++;
 
   @override
-  void openChatPage(BuildContext context) => chatOpened++;
+  void openRelayDiagnosticsPage(BuildContext context) => relayOpened++;
+
+  @override
+  void openQrScanner(BuildContext context) => qrOpened++;
 
   void updateLanDevices(List<VioletDeviceEntry> next) {
     _lan = next;
-    notifyListeners();
-  }
-
-  void updateStatus(VioletServiceState next) {
-    _state = next;
     notifyListeners();
   }
 }
@@ -112,14 +74,17 @@ void main() {
       expect(theme.extension<VioletPalette>(), isNotNull);
       expect(theme.extension<ColorThemeExtension>(), isNotNull);
       expect(theme.extension<TabbarTheme>(), isNotNull);
-      expect(theme.colorScheme.primary, theme.extension<VioletPalette>()!.accent);
+      expect(
+          theme.colorScheme.primary, theme.extension<VioletPalette>()!.accent);
     }
     expect(VioletTheme.dark.brightness, Brightness.dark);
     expect(VioletTheme.light.brightness, Brightness.light);
-    expect(VioletTheme.dark.scaffoldBackgroundColor, VioletPalette.dark.background);
+    expect(
+        VioletTheme.dark.scaffoldBackgroundColor, VioletPalette.dark.background);
   });
 
-  testWidgets('dashboard renders status, recent pills, and handles connection',
+  testWidgets(
+      'dashboard places LAN above remote connect, removes host/chat clutter, and handles connection',
       (tester) async {
     final ds = _FakeHomeDataSource();
     await tester.pumpWidget(
@@ -130,19 +95,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('123 456 789'), findsOneWidget);
-    expect(find.text('被控已就绪'), findsOneWidget);
+    // 同网直连卡片必须在远程连接卡片之上，且不再展示被控与聊天入口
+    final lanTop =
+        tester.getTopLeft(find.byKey(const ValueKey('violet-home-lan-card'))).dy;
+    final connectTop = tester
+        .getTopLeft(find.byKey(const ValueKey('violet-home-connect-card')))
+        .dy;
+    expect(lanTop, lessThan(connectTop));
+    expect(find.text('本机设备 ID'), findsNothing);
+    expect(find.text('被控服务'), findsNothing);
+    expect(find.text('会话消息'), findsNothing);
+
     expect(find.text('工作站'), findsOneWidget);
     expect(find.text('555 666 777'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('violet-copy-id')));
-    await tester.pumpAndSettle();
-    expect(ds.copiedText, '123456789');
-    expect(find.text('已复制本机 ID'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('violet-service-status')));
-    await tester.pump();
-    expect(ds.serverOpened, 1);
 
     await tester.enterText(
       find.byKey(const ValueKey('violet-remote-id-input')),
@@ -151,13 +116,28 @@ void main() {
     await tester.pump();
     expect(find.text('111 222 333'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('violet-connect-button')));
+    final connectBtn = find.byKey(const ValueKey('violet-connect-button'));
+    await tester.ensureVisible(connectBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(connectBtn);
     await tester.pump();
     expect(ds.lastConnectedId, '111222333');
 
     await tester.tap(find.text('工作站'));
     await tester.pump();
     expect(ds.lastConnectedId, '987654321');
+
+    final relayQuick = find.byKey(const ValueKey('violet-quick-relay'));
+    await tester.ensureVisible(relayQuick);
+    await tester.pumpAndSettle();
+    await tester.tap(relayQuick);
+    expect(ds.relayOpened, 1);
+
+    final scanQuick = find.byKey(const ValueKey('violet-quick-scan'));
+    await tester.ensureVisible(scanQuick);
+    await tester.pumpAndSettle();
+    await tester.tap(scanQuick);
+    expect(ds.qrOpened, 1);
   });
 
   testWidgets('dual-tab nav and hidden long-press legacy switch work',
@@ -255,7 +235,10 @@ void main() {
     expect(find.text('发现 1 台'), findsOneWidget);
     expect(find.text('书房台式机'), findsOneWidget);
 
-    await tester.tap(find.text('书房台式机'));
+    final lanPeerChip = find.text('书房台式机');
+    await tester.ensureVisible(lanPeerChip);
+    await tester.pumpAndSettle();
+    await tester.tap(lanPeerChip);
     await tester.pump();
     expect(ds.lastConnectedId, '888999000');
   });

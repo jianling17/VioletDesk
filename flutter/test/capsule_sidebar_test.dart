@@ -61,6 +61,7 @@ void main() {
     expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isTrue);
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
     expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.text('Close'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey('capsule-sidebar-right-handle')),

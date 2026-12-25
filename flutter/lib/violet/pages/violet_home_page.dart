@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/mobile/pages/home_page.dart';
+import 'package:flutter_hbb/mobile/pages/scan_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
-import 'package:flutter_hbb/violet/pages/violet_chat_page.dart';
 import 'package:flutter_hbb/violet/pages/violet_devices_page.dart';
-import 'package:flutter_hbb/violet/pages/violet_server_page.dart';
+import 'package:flutter_hbb/violet/pages/violet_relay_diagnostics_page.dart';
 import 'package:flutter_hbb/violet/pages/violet_settings_page.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:get/get.dart';
@@ -38,33 +38,24 @@ class VioletDeviceEntry {
   }
 }
 
-enum VioletServiceState { running, connecting, stopped }
-
 abstract class VioletHomeDataSource extends ChangeNotifier {
-  String get localDeviceId;
-  VioletServiceState get serviceState;
-  String get serviceStatusLabel;
   List<VioletDeviceEntry> get recentDevices;
   List<VioletDeviceEntry> get lanDevices => const [];
   bool get isScanningLan => false;
   bool get showSettingsScanAction;
-  bool get incomingOnly;
-  bool get outgoingOnly;
 
   Future<void> initialize();
   Future<String> loadLastRemoteId();
   Future<void> scanLan() async {}
   Future<void> connectTo(BuildContext context, String rawId);
-  Future<void> copyLocalId(BuildContext context);
   Widget buildSettingsPage();
-  void openServerPage(BuildContext context);
   void openDevicesPage(BuildContext context);
   void openLanDevicesPage(BuildContext context) => openDevicesPage(context);
-  void openChatPage(BuildContext context);
+  void openRelayDiagnosticsPage(BuildContext context) {}
+  void openQrScanner(BuildContext context) {}
 }
 
 class FfiVioletHomeDataSource extends VioletHomeDataSource {
-  Timer? _refreshTimer;
   final List<Timer> _lanTimers = [];
   bool _isScanningLan = false;
   bool _initialized = false;
@@ -79,24 +70,6 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
       timer.cancel();
     }
     _lanTimers.clear();
-  }
-
-  @override
-  String get localDeviceId => gFFI.serverModel.serverId.text;
-
-  @override
-  VioletServiceState get serviceState {
-    if (!gFFI.serverModel.isStart) return VioletServiceState.stopped;
-    if (gFFI.serverModel.connectStatus > 0) return VioletServiceState.running;
-    return VioletServiceState.connecting;
-  }
-
-  @override
-  String get serviceStatusLabel {
-    if (!gFFI.serverModel.isStart) return '服务未启动';
-    if (gFFI.serverModel.connectStatus > 0) return '被控已就绪';
-    if (gFFI.serverModel.connectStatus == 0) return '连接中';
-    return '信令异常';
   }
 
   @override
@@ -140,29 +113,14 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   bool get showSettingsScanAction => !bind.isDisableSettings();
 
   @override
-  bool get incomingOnly => bind.isIncomingOnly();
-
-  @override
-  bool get outgoingOnly => bind.isOutgoingOnly();
-
-  @override
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
-    gFFI.serverModel.addListener(_safeNotify);
     gFFI.recentPeersModel.addListener(_safeNotify);
     gFFI.lanPeersModel.addListener(_safeNotify);
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      gFFI.serverModel.fetchID();
-      gFFI.invokeMethod('check_service');
-    });
-    await gFFI.serverModel.fetchID();
-    gFFI.invokeMethod('check_service');
     await bind.mainLoadRecentPeers();
     await bind.mainLoadLanPeers();
-    if (!incomingOnly) {
-      unawaited(scanLan());
-    }
+    unawaited(scanLan());
   }
 
   @override
@@ -216,28 +174,7 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   }
 
   @override
-  Future<void> copyLocalId(BuildContext context) async {
-    final cleaned = trimID(localDeviceId);
-    if (cleaned.isEmpty || int.tryParse(cleaned) == null) {
-      showVioletToast(context, '本机 ID 尚未就绪', isError: true);
-      return;
-    }
-    final formatted = formatID(cleaned);
-    await Clipboard.setData(ClipboardData(text: formatted));
-    if (context.mounted) {
-      showVioletToast(context, '已复制本机 ID：$formatted');
-    }
-  }
-
-  @override
   Widget buildSettingsPage() => const VioletSettingsPage();
-
-  @override
-  void openServerPage(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const VioletServerPage()),
-    );
-  }
 
   @override
   void openDevicesPage(BuildContext context) {
@@ -256,19 +193,24 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   }
 
   @override
-  void openChatPage(BuildContext context) {
+  void openRelayDiagnosticsPage(BuildContext context) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const VioletChatPage()),
+      MaterialPageRoute(builder: (_) => const VioletRelayDiagnosticsPage()),
+    );
+  }
+
+  @override
+  void openQrScanner(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ScanPage()),
     );
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _refreshTimer?.cancel();
     _cancelLanTimers();
     if (_initialized) {
-      gFFI.serverModel.removeListener(_safeNotify);
       gFFI.recentPeersModel.removeListener(_safeNotify);
       gFFI.lanPeersModel.removeListener(_safeNotify);
     }
@@ -478,17 +420,6 @@ class _VioletHomePageState extends State<VioletHomePage> {
     }
   }
 
-  Color _statusColor(VioletPalette p) {
-    switch (_dataSource.serviceState) {
-      case VioletServiceState.running:
-        return p.statusOnline;
-      case VioletServiceState.connecting:
-        return p.statusWarning;
-      case VioletServiceState.stopped:
-        return p.statusOffline;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = VioletTheme.palette(context);
@@ -559,158 +490,186 @@ class _VioletHomePageState extends State<VioletHomePage> {
 
   Widget _buildDashboard(VioletPalette p) {
     final hasInput = _idController.id.isNotEmpty;
-    final statusColor = _statusColor(p);
-    final rawLocalId = trimID(_dataSource.localDeviceId);
-    final formattedLocalId = rawLocalId.isEmpty
-        ? '获取中…'
-        : (int.tryParse(rawLocalId) != null
-            ? formatID(rawLocalId)
-            : _dataSource.localDeviceId);
 
     return SafeArea(
       top: false,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
         children: [
-          _buildLocalStatusBar(p, formattedLocalId, statusColor),
+          _buildLanQuickSection(p),
           const SizedBox(height: 16),
-          if (!_dataSource.incomingOnly) ...[
-            _buildConnectCard(p, hasInput),
-            const SizedBox(height: 16),
-            _buildLanQuickSection(p),
-            const SizedBox(height: 16),
-          ],
+          _buildConnectCard(p, hasInput),
+          const SizedBox(height: 16),
           _buildSecondaryEntries(p),
         ],
       ),
     );
   }
 
-  Widget _buildLocalStatusBar(
-    VioletPalette p,
-    String formattedLocalId,
-    Color statusColor,
-  ) {
+  Widget _buildLanQuickSection(VioletPalette p) {
+    final lanDevices = _dataSource.lanDevices;
+    final scanning = _dataSource.isScanningLan;
+    final badgeText = scanning
+        ? '扫描中…'
+        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '免账号直连');
+    final badgeColor = lanDevices.isNotEmpty ? p.statusOnline : p.accent;
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 15, 16, 16),
+      key: const ValueKey('violet-home-lan-card'),
+      padding: const EdgeInsets.fromLTRB(16, 14, 14, 15),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
         border: Border.all(color: p.borderSubtle),
+        boxShadow: [
+          BoxShadow(
+            color: badgeColor.withOpacity(0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: scanning
+                    ? Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
+                        ),
+                      )
+                    : Icon(
+                        Icons.wifi_tethering_rounded,
+                        size: 16,
+                        color: badgeColor,
+                      ),
+              ),
+              const SizedBox(width: 10),
               Text(
-                '本机设备 ID',
+                '同网直连',
                 style: TextStyle(
-                  color: p.textMuted,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: badgeColor.withOpacity(0.14),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    color: badgeColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const Spacer(),
-              InkWell(
-                key: const ValueKey('violet-service-status'),
-                onTap: () => _dataSource.openServerPage(context),
-                borderRadius: BorderRadius.circular(VioletTheme.pillRadius),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(VioletTheme.pillRadius),
-                    border: Border.all(
-                      color: statusColor.withOpacity(0.35),
-                      width: 0.9,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: statusColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _dataSource.serviceStatusLabel,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 14,
-                        color: statusColor,
-                      ),
-                    ],
-                  ),
+              IconButton(
+                key: const ValueKey('violet-home-lan-scan'),
+                tooltip: '重新扫描同网设备',
+                visualDensity: VisualDensity.compact,
+                onPressed: scanning ? null : () => _dataSource.scanLan(),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  size: 19,
+                  color: scanning ? p.textMuted.withOpacity(0.45) : p.textMuted,
                 ),
+              ),
+              TextButton(
+                key: const ValueKey('violet-home-lan-all'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => _dataSource.openLanDevicesPage(context),
+                child: const Text('全部'),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  formattedLocalId,
-                  key: const ValueKey('violet-local-id'),
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+          if (lanDevices.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final device in lanDevices) ...[
+                    _LanQuickDeviceChip(
+                      device: device,
+                      palette: p,
+                      onTap: () => _handleConnect(device.id),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            )
+          else ...[
+            Text(
+              scanning
+                  ? '正在搜寻同一 Wi‑Fi 下的电脑…'
+                  : '与电脑连在同一 Wi‑Fi 时自动发现，点开即直连无需账号或中继。',
+              style: TextStyle(
+                color: p.textMuted,
+                fontSize: 12.2,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('violet-home-lan-scan-btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      side: BorderSide(color: p.borderSubtle),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: scanning ? null : () => _dataSource.scanLan(),
+                    icon: const Icon(Icons.radar_rounded, size: 16),
+                    label: Text(scanning ? '扫描中…' : '扫描同网'),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              InkWell(
-                key: const ValueKey('violet-copy-id'),
-                onTap: () => _dataSource.copyLocalId(context),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: p.surfaceElevated,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: p.borderSubtle),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.copy_rounded,
-                        size: 15,
-                        color: p.textPrimary,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('violet-home-lan-direct-ip'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      side: BorderSide(color: p.borderSubtle),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '复制',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                    ),
+                    onPressed: _showDirectIpDialog,
+                    icon: const Icon(Icons.lan_rounded, size: 16),
+                    label: const Text('输入 IP 直连'),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -719,6 +678,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
   Widget _buildConnectCard(VioletPalette p, bool hasInput) {
     final recent = _dataSource.recentDevices;
     return Container(
+      key: const ValueKey('violet-home-connect-card'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: p.surface,
@@ -745,7 +705,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
           ),
           const SizedBox(height: 4),
           Text(
-            '输入对方设备 ID 或直连 IP 地址',
+            '跨网输入对方电脑 ID 或直连 IP 地址',
             style: TextStyle(
               color: p.textMuted,
               fontSize: 12.5,
@@ -890,203 +850,39 @@ class _VioletHomePageState extends State<VioletHomePage> {
     );
   }
 
-  Widget _buildLanQuickSection(VioletPalette p) {
-    final lanDevices = _dataSource.lanDevices;
-    final scanning = _dataSource.isScanningLan;
-    final badgeText = scanning
-        ? '扫描中…'
-        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '免账号直连');
-    final badgeColor =
-        lanDevices.isNotEmpty ? p.statusOnline : p.accent;
-
-    return Container(
-      key: const ValueKey('violet-home-lan-card'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
-        border: Border.all(color: p.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: badgeColor.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: scanning
-                    ? Padding(
-                        padding: const EdgeInsets.all(7),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
-                        ),
-                      )
-                    : Icon(
-                        Icons.wifi_tethering_rounded,
-                        size: 16,
-                        color: badgeColor,
-                      ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '同网直连',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: badgeColor.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    color: badgeColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              IconButton(
-                key: const ValueKey('violet-home-lan-scan'),
-                tooltip: '重新扫描同网设备',
-                visualDensity: VisualDensity.compact,
-                onPressed: scanning ? null : () => _dataSource.scanLan(),
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  size: 19,
-                  color: scanning ? p.textMuted.withOpacity(0.45) : p.textMuted,
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('violet-home-lan-all'),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () => _dataSource.openLanDevicesPage(context),
-                child: const Text('全部'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (lanDevices.isNotEmpty)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final device in lanDevices) ...[
-                    _LanQuickDeviceChip(
-                      device: device,
-                      palette: p,
-                      onTap: () => _handleConnect(device.id),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-            )
-          else ...[
-            Text(
-              scanning
-                  ? '正在搜寻同一 Wi‑Fi 下的电脑…'
-                  : '与电脑连在同一 Wi‑Fi 时自动发现，点开即直连无需账号或中继。',
-              style: TextStyle(
-                color: p.textMuted,
-                fontSize: 12.2,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('violet-home-lan-scan-btn'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      side: BorderSide(color: p.borderSubtle),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: scanning ? null : () => _dataSource.scanLan(),
-                    icon: const Icon(Icons.radar_rounded, size: 16),
-                    label: Text(scanning ? '扫描中…' : '扫描同网'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('violet-home-lan-direct-ip'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      side: BorderSide(color: p.borderSubtle),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _showDirectIpDialog,
-                    icon: const Icon(Icons.lan_rounded, size: 16),
-                    label: const Text('输入 IP 直连'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _buildSecondaryEntries(VioletPalette p) {
     final actions = <Widget>[
-      if (!_dataSource.incomingOnly)
-        Expanded(
-          child: _QuickActionCard(
-            icon: Icons.devices_rounded,
-            title: '设备列表',
-            subtitle: '收藏 / 发现',
-            palette: p,
-            onTap: () => _dataSource.openDevicesPage(context),
-          ),
+      Expanded(
+        child: _QuickActionCard(
+          key: const ValueKey('violet-quick-devices'),
+          icon: Icons.devices_rounded,
+          title: '设备列表',
+          subtitle: '收藏 / 发现',
+          palette: p,
+          onTap: () => _dataSource.openDevicesPage(context),
         ),
-      if (!_dataSource.outgoingOnly)
-        Expanded(
-          child: _QuickActionCard(
-            icon: Icons.shield_outlined,
-            title: '被控服务',
-            subtitle: '权限 / 密码',
-            palette: p,
-            onTap: () => _dataSource.openServerPage(context),
-          ),
+      ),
+      Expanded(
+        child: _QuickActionCard(
+          key: const ValueKey('violet-quick-relay'),
+          icon: Icons.monitor_heart_outlined,
+          title: '中继体检',
+          subtitle: '端口 / 模板',
+          palette: p,
+          onTap: () => _dataSource.openRelayDiagnosticsPage(context),
         ),
-      if (!_dataSource.outgoingOnly)
-        Expanded(
-          child: _QuickActionCard(
-            icon: Icons.chat_bubble_outline_rounded,
-            title: '会话消息',
-            subtitle: '聊天记录',
-            palette: p,
-            onTap: () => _dataSource.openChatPage(context),
-          ),
+      ),
+      Expanded(
+        child: _QuickActionCard(
+          key: const ValueKey('violet-quick-scan'),
+          icon: Icons.qr_code_scanner_rounded,
+          title: '扫码导入',
+          subtitle: '中继配置码',
+          palette: p,
+          onTap: () => _dataSource.openQrScanner(context),
         ),
+      ),
     ];
-    if (actions.isEmpty) return const SizedBox.shrink();
 
     return Row(
       children: [
@@ -1213,6 +1009,7 @@ class _RecentDevicePill extends StatelessWidget {
 
 class _QuickActionCard extends StatelessWidget {
   const _QuickActionCard({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,

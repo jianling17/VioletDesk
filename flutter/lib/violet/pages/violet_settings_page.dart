@@ -4,8 +4,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
-import 'package:flutter_hbb/common/formatter/id_formatter.dart';
-import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/login.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
@@ -39,9 +37,6 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
   bool get hideProxy;
   bool get hideNetwork;
   bool get hideWebSocket;
-  bool get hideSecurity;
-  bool get incomingOnly;
-  bool get outgoingOnly;
 
   String get accountLabel;
   bool get isLoggedIn;
@@ -61,30 +56,17 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   bool get allowWebSocket;
   bool get allowInsecureTlsFallback;
-  bool get disableUdp;
   bool get enableTcpPunch;
   bool get enableUdpPunch;
   bool get enableIpv6Punch;
   bool get enableWebrtc;
 
-  bool get startOnBoot;
-  bool get floatingWindowEnabled;
-  String get keepScreenOnMode;
-  bool get allowLanDiscovery;
-  bool get enableDirectIpAccess;
-  String get localIpAddress;
-  String get directAccessPort;
-  bool get enableAdaptiveBitrate;
-  bool get enableRecordSession;
-
   ThemeMode get themeMode;
   bool get autoRecordOutgoing;
-  bool get autoRecordIncoming;
   String get videoSaveDirectory;
 
   String get appVersion;
   String get buildDate;
-  String get localId;
   String get fingerprint;
 
   Future<void> initialize();
@@ -109,25 +91,14 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   Future<void> setAllowWebSocket(bool enabled);
   Future<void> setAllowInsecureTlsFallback(bool enabled);
-  Future<void> setDisableUdp(bool disabled);
   Future<void> setEnableTcpPunch(bool enabled);
   Future<void> setEnableUdpPunch(bool enabled);
   Future<void> setEnableIpv6Punch(bool enabled);
   Future<void> setEnableWebrtc(bool enabled);
 
-  Future<void> setStartOnBoot(bool enabled);
-  Future<void> setFloatingWindowEnabled(bool enabled);
-  Future<void> setKeepScreenOnMode(String mode);
-  Future<void> setAllowLanDiscovery(bool enabled);
-  Future<void> setEnableDirectIpAccess(bool enabled);
-  Future<void> editDirectAccessPort(BuildContext context);
-  Future<void> setEnableAdaptiveBitrate(bool enabled);
-  Future<void> setEnableRecordSession(bool enabled);
-
   Future<void> setThemeMode(ThemeMode mode);
   void openLanguageSelector(BuildContext context);
   Future<void> setAutoRecordOutgoing(bool enabled);
-  Future<void> setAutoRecordIncoming(bool enabled);
 }
 
 class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
@@ -152,29 +123,16 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
 
   bool _allowWebSocket = false;
   bool _allowInsecureTlsFallback = false;
-  bool _disableUdp = false;
   bool _enableTcpPunch = true;
   bool _enableUdpPunch = true;
   bool _enableIpv6Punch = false;
   bool _enableWebrtc = false;
 
-  bool _startOnBoot = false;
-  bool _floatingWindowDisabled = false;
-  String _keepScreenOnMode = 'during-controlled';
-  bool _allowLanDiscovery = true;
-  bool _enableDirectIpAccess = false;
-  String _localIpAddress = '';
-  String _directAccessPort = '';
-  bool _enableAdaptiveBitrate = true;
-  bool _enableRecordSession = false;
-
   ThemeMode _themeMode = ThemeMode.system;
   bool _autoRecordOutgoing = false;
-  bool _autoRecordIncoming = false;
   String _videoSaveDirectory = '';
 
   String _buildDate = '';
-  String _localId = '';
   String _fingerprint = '';
 
   void _safeNotify() {
@@ -203,16 +161,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   bool get hideWebSocket =>
       bind.mainGetBuildinOption(key: kOptionHideWebSocketSetting) == 'Y' ||
       isWeb;
-
-  @override
-  bool get hideSecurity =>
-      bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) == 'Y';
-
-  @override
-  bool get incomingOnly => bind.isIncomingOnly();
-
-  @override
-  bool get outgoingOnly => bind.isOutgoingOnly();
 
   @override
   bool get isLoggedIn => gFFI.userModel.userName.value.isNotEmpty;
@@ -265,9 +213,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   bool get allowInsecureTlsFallback => _allowInsecureTlsFallback;
 
   @override
-  bool get disableUdp => _disableUdp;
-
-  @override
   bool get enableTcpPunch => _enableTcpPunch;
 
   @override
@@ -280,41 +225,10 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   bool get enableWebrtc => _enableWebrtc;
 
   @override
-  bool get startOnBoot => _startOnBoot;
-
-  @override
-  bool get floatingWindowEnabled => !_floatingWindowDisabled;
-
-  @override
-  String get keepScreenOnMode =>
-      _floatingWindowDisabled ? 'never' : _keepScreenOnMode;
-
-  @override
-  bool get allowLanDiscovery => _allowLanDiscovery;
-
-  @override
-  bool get enableDirectIpAccess => _enableDirectIpAccess;
-
-  @override
-  String get localIpAddress => _localIpAddress;
-
-  @override
-  String get directAccessPort => _directAccessPort;
-
-  @override
-  bool get enableAdaptiveBitrate => _enableAdaptiveBitrate;
-
-  @override
-  bool get enableRecordSession => _enableRecordSession;
-
-  @override
   ThemeMode get themeMode => _themeMode;
 
   @override
   bool get autoRecordOutgoing => _autoRecordOutgoing;
-
-  @override
-  bool get autoRecordIncoming => _autoRecordIncoming;
 
   @override
   String get videoSaveDirectory => _videoSaveDirectory;
@@ -326,9 +240,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   String get buildDate => _buildDate;
 
   @override
-  String get localId => _localId;
-
-  @override
   String get fingerprint => _fingerprint;
 
   @override
@@ -337,25 +248,8 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
     _safeNotify();
 
     try {
-      if (isAndroid) {
-        final boot =
-            await gFFI.invokeMethod(AndroidChannel.kGetStartOnBootOpt) == true;
-        final hasOverlay =
-            await AndroidPermissionManager.check(kSystemAlertWindow);
-        _startOnBoot = boot && hasOverlay;
-        if (boot && !hasOverlay) {
-          gFFI.invokeMethod(AndroidChannel.kSetStartOnBootOpt, false);
-        }
-        _floatingWindowDisabled =
-            bind.mainGetLocalOption(key: kOptionDisableFloatingWindow) == 'Y' ||
-                !hasOverlay;
-      }
-      _keepScreenOnMode = _normalizeKeepScreenOn(
-        bind.mainGetLocalOption(key: kOptionKeepScreenOn),
-      );
       _fingerprint = await bind.mainGetFingerprint();
       _buildDate = await bind.mainGetBuildDate();
-      _localId = await bind.mainGetMyId();
       _isUsingPublicServer = await bind.mainIsUsingPublicServer();
       _safeNotify();
     } catch (error) {
@@ -364,8 +258,7 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   }
 
   void _loadSyncValues() {
-    _defaultTouchMode =
-        bind.mainGetLocalOption(key: kOptionTouchMode) == 'Y';
+    _defaultTouchMode = bind.mainGetLocalOption(key: kOptionTouchMode) == 'Y';
     final savedSpeed =
         int.tryParse(bind.mainGetLocalOption(key: kKeyTrackpadSpeed));
     _trackpadSpeedPercent = (savedSpeed != null &&
@@ -399,36 +292,12 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
     _allowWebSocket = mainGetBoolOptionSync(kOptionAllowWebSocket);
     _allowInsecureTlsFallback =
         mainGetBoolOptionSync(kOptionAllowInsecureTLSFallback);
-    _disableUdp = bind.mainGetOptionSync(key: kOptionDisableUdp) == 'Y';
     _enableTcpPunch = mainGetLocalBoolOptionSync(kOptionEnableTcpPunch);
     _enableUdpPunch = mainGetLocalBoolOptionSync(kOptionEnableUdpPunch);
     _enableIpv6Punch = mainGetLocalBoolOptionSync(kOptionEnableIpv6Punch);
     _enableWebrtc = mainGetLocalBoolOptionSync(kOptionEnableWebrtc);
 
-    _allowLanDiscovery = option2bool(
-      kOptionEnableLanDiscovery,
-      bind.mainGetOptionSync(key: kOptionEnableLanDiscovery),
-    );
-    _enableDirectIpAccess = option2bool(
-      kOptionDirectServer,
-      bind.mainGetOptionSync(key: kOptionDirectServer),
-    );
-    _localIpAddress = bind.mainGetOptionSync(key: 'local-ip-addr');
-    _directAccessPort = bind.mainGetOptionSync(key: kOptionDirectAccessPort);
-    _enableAdaptiveBitrate = option2bool(
-      kOptionEnableAbr,
-      bind.mainGetOptionSync(key: kOptionEnableAbr),
-    );
-    _enableRecordSession = option2bool(
-      kOptionEnableRecordSession,
-      bind.mainGetOptionSync(key: kOptionEnableRecordSession),
-    );
-
     _themeMode = MyTheme.getThemeModePreference();
-    _autoRecordIncoming = option2bool(
-      kOptionAllowAutoRecordIncoming,
-      bind.mainGetOptionSync(key: kOptionAllowAutoRecordIncoming),
-    );
     _autoRecordOutgoing = option2bool(
       kOptionAllowAutoRecordOutgoing,
       bind.mainGetLocalOption(key: kOptionAllowAutoRecordOutgoing),
@@ -452,17 +321,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
       if (h264) const VioletSelectOption(value: 'h264', label: 'H.264 (硬解)'),
       if (h265) const VioletSelectOption(value: 'h265', label: 'H.265 / HEVC'),
     ];
-  }
-
-  String _normalizeKeepScreenOn(String raw) {
-    switch (raw) {
-      case 'never':
-      case 'service-on':
-      case 'during-controlled':
-        return raw;
-      default:
-        return 'during-controlled';
-    }
   }
 
   @override
@@ -638,17 +496,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   }
 
   @override
-  Future<void> setDisableUdp(bool disabled) async {
-    if (isOptionFixed(kOptionDisableUdp)) return;
-    await bind.mainSetOption(
-      key: kOptionDisableUdp,
-      value: disabled ? 'Y' : 'N',
-    );
-    _disableUdp = bind.mainGetOptionSync(key: kOptionDisableUdp) == 'Y';
-    _safeNotify();
-  }
-
-  @override
   Future<void> setEnableTcpPunch(bool enabled) async {
     if (isOptionFixed(kOptionEnableTcpPunch)) return;
     await mainSetLocalBoolOption(kOptionEnableTcpPunch, enabled);
@@ -681,107 +528,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   }
 
   @override
-  Future<void> setStartOnBoot(bool enabled) async {
-    if (enabled) {
-      if (!await AndroidPermissionManager.check(
-          kRequestIgnoreBatteryOptimizations)) {
-        if (!await AndroidPermissionManager.request(
-            kRequestIgnoreBatteryOptimizations)) {
-          return;
-        }
-      }
-      if (!await AndroidPermissionManager.check(kSystemAlertWindow)) {
-        if (!await AndroidPermissionManager.request(kSystemAlertWindow)) {
-          return;
-        }
-      }
-    }
-    _startOnBoot = enabled;
-    gFFI.invokeMethod(AndroidChannel.kSetStartOnBootOpt, enabled);
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setFloatingWindowEnabled(bool enabled) async {
-    if (bind.mainIsOptionFixed(key: kOptionDisableFloatingWindow)) return;
-    if (enabled) {
-      if (!await AndroidPermissionManager.check(kSystemAlertWindow)) {
-        if (!await AndroidPermissionManager.request(kSystemAlertWindow)) {
-          return;
-        }
-      }
-    }
-    final disable = !enabled;
-    await bind.mainSetLocalOption(
-      key: kOptionDisableFloatingWindow,
-      value: disable ? 'Y' : defaultOptionNo,
-    );
-    _floatingWindowDisabled = disable;
-    gFFI.serverModel.androidUpdatekeepScreenOn();
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setKeepScreenOnMode(String mode) async {
-    if (isOptionFixed(kOptionKeepScreenOn) || _floatingWindowDisabled) return;
-    await bind.mainSetLocalOption(key: kOptionKeepScreenOn, value: mode);
-    _keepScreenOnMode = _normalizeKeepScreenOn(mode);
-    gFFI.serverModel.androidUpdatekeepScreenOn();
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setAllowLanDiscovery(bool enabled) async {
-    if (isOptionFixed(kOptionEnableLanDiscovery)) return;
-    await bind.mainSetOption(
-      key: kOptionEnableLanDiscovery,
-      value: bool2option(kOptionEnableLanDiscovery, enabled),
-    );
-    _allowLanDiscovery = option2bool(
-      kOptionEnableLanDiscovery,
-      await bind.mainGetOption(key: kOptionEnableLanDiscovery),
-    );
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setEnableDirectIpAccess(bool enabled) async {
-    if (isOptionFixed(kOptionDirectServer)) return;
-    await bind.mainSetOption(
-      key: kOptionDirectServer,
-      value: bool2option(kOptionDirectServer, enabled),
-    );
-    _enableDirectIpAccess = enabled;
-    _localIpAddress = bind.mainGetOptionSync(key: 'local-ip-addr');
-    _safeNotify();
-  }
-
-  @override
-  Future<void> editDirectAccessPort(BuildContext context) async {
-    if (isOptionFixed(kOptionDirectAccessPort)) return;
-    final port =
-        await changeDirectAccessPort(_localIpAddress, _directAccessPort);
-    _directAccessPort = port;
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setEnableAdaptiveBitrate(bool enabled) async {
-    if (isOptionFixed(kOptionEnableAbr)) return;
-    await mainSetBoolOption(kOptionEnableAbr, enabled);
-    _enableAdaptiveBitrate = await mainGetBoolOption(kOptionEnableAbr);
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setEnableRecordSession(bool enabled) async {
-    if (isOptionFixed(kOptionEnableRecordSession)) return;
-    await mainSetBoolOption(kOptionEnableRecordSession, enabled);
-    _enableRecordSession = await mainGetBoolOption(kOptionEnableRecordSession);
-    _safeNotify();
-  }
-
-  @override
   Future<void> setThemeMode(ThemeMode mode) async {
     if (isOptionFixed(kCommConfKeyTheme)) return;
     await MyTheme.changeDarkMode(mode);
@@ -804,20 +550,6 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
     _autoRecordOutgoing = option2bool(
       kOptionAllowAutoRecordOutgoing,
       bind.mainGetLocalOption(key: kOptionAllowAutoRecordOutgoing),
-    );
-    _safeNotify();
-  }
-
-  @override
-  Future<void> setAutoRecordIncoming(bool enabled) async {
-    if (isOptionFixed(kOptionAllowAutoRecordIncoming)) return;
-    await bind.mainSetOption(
-      key: kOptionAllowAutoRecordIncoming,
-      value: bool2option(kOptionAllowAutoRecordIncoming, enabled),
-    );
-    _autoRecordIncoming = option2bool(
-      kOptionAllowAutoRecordIncoming,
-      await bind.mainGetOption(key: kOptionAllowAutoRecordIncoming),
     );
     _safeNotify();
   }
@@ -894,17 +626,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
       if (opt.value == v) return opt.label;
     }
     return v.toUpperCase();
-  }
-
-  String _keepScreenOnLabel(String v) {
-    switch (v) {
-      case 'never':
-        return '从不';
-      case 'service-on':
-        return '服务运行期间';
-      default:
-        return '受控期间';
-    }
   }
 
   Future<void> _pickOption({
@@ -1018,14 +739,8 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
         children: [
           _buildProfileAndNodeHeader(p),
           const SizedBox(height: 18),
-          if (!_ds.incomingOnly) ...[
-            _buildControlAndDisplaySection(p),
-            const SizedBox(height: 18),
-          ],
-          if (!_ds.outgoingOnly && !_ds.disableSettings && !_ds.hideSecurity) ...[
-            _buildHostSecuritySection(p),
-            const SizedBox(height: 18),
-          ],
+          _buildControlAndDisplaySection(p),
+          const SizedBox(height: 18),
           _buildAppearanceAndGeneralSection(p),
           const SizedBox(height: 18),
           _buildAdvancedCollapsibleSection(p),
@@ -1248,7 +963,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '类 macOS 相对触摸板 / 直接触屏点按',
+                          '相对触摸板指针 / 直接触屏点按',
                           style: TextStyle(color: p.textMuted, fontSize: 12),
                         ),
                       ],
@@ -1518,79 +1233,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
     );
   }
 
-  Widget _buildHostSecuritySection(VioletPalette p) {
-    final ipPort = _ds.localIpAddress.isEmpty
-        ? '未获取到局域网地址'
-        : '${_ds.localIpAddress}${_ds.directAccessPort.isEmpty ? "" : ":${_ds.directAccessPort}"}';
-    return _VioletSectionCard(
-      title: '被控安全与后台驻留',
-      palette: p,
-      children: [
-        _VioletSwitchTile(
-          icon: Icons.power_settings_new_rounded,
-          title: '开机自启被控服务',
-          subtitle: '需授予忽略电池优化与悬浮窗权限',
-          value: _ds.startOnBoot,
-          palette: p,
-          onChanged: _ds.setStartOnBoot,
-        ),
-        _VioletSwitchTile(
-          icon: Icons.picture_in_picture_alt_rounded,
-          title: '被控状态悬浮窗',
-          subtitle: '用于前台服务保活与连接提示',
-          value: _ds.floatingWindowEnabled,
-          palette: p,
-          onChanged: _ds.setFloatingWindowEnabled,
-        ),
-        _VioletSettingTile(
-          icon: Icons.lightbulb_outline_rounded,
-          title: '被控常亮策略',
-          subtitle: _ds.floatingWindowEnabled ? null : '需先开启状态悬浮窗',
-          trailingText: _keepScreenOnLabel(_ds.keepScreenOnMode),
-          palette: p,
-          onTap: !_ds.floatingWindowEnabled
-              ? null
-              : () => _pickOption(
-                    title: '被控常亮策略',
-                    icon: Icons.lightbulb_outline_rounded,
-                    current: _ds.keepScreenOnMode,
-                    options: const [
-                      VioletSelectOption(value: 'never', label: '从不'),
-                      VioletSelectOption(
-                          value: 'during-controlled', label: '受控期间'),
-                      VioletSelectOption(value: 'service-on', label: '服务运行期间'),
-                    ],
-                    onSelect: _ds.setKeepScreenOnMode,
-                  ),
-        ),
-        _VioletSwitchTile(
-          icon: Icons.radar_rounded,
-          title: '允许局域网发现',
-          value: _ds.allowLanDiscovery,
-          palette: p,
-          onChanged: _ds.setAllowLanDiscovery,
-        ),
-        _VioletSwitchTile(
-          icon: Icons.lan_outlined,
-          title: '局域网 IP 直连',
-          subtitle: _ds.enableDirectIpAccess ? '地址：$ipPort' : '局域网内不经中继直接连入',
-          value: _ds.enableDirectIpAccess,
-          palette: p,
-          onChanged: _ds.setEnableDirectIpAccess,
-        ),
-        if (_ds.enableDirectIpAccess)
-          _VioletSettingTile(
-            icon: Icons.edit_note_rounded,
-            title: '修改直连监听端口',
-            trailingText:
-                _ds.directAccessPort.isEmpty ? '默认 (21118)' : _ds.directAccessPort,
-            palette: p,
-            onTap: () => _ds.editDirectAccessPort(context),
-          ),
-      ],
-    );
-  }
-
   Widget _buildAppearanceAndGeneralSection(VioletPalette p) {
     return _VioletSectionCard(
       title: '外观与通用',
@@ -1639,7 +1281,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           palette: p,
           onTap: () => _ds.openLanguageSelector(context),
         ),
-        if (!_ds.disableSettings && !_ds.incomingOnly)
+        if (!_ds.disableSettings)
           _VioletSettingTile(
             icon: Icons.keyboard_alt_outlined,
             title: '外接键盘快捷键',
@@ -1673,38 +1315,36 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           ),
         );
       }
-      if (!_ds.incomingOnly) {
-        tiles.addAll([
-          _VioletSwitchTile(
-            icon: Icons.cable_rounded,
-            title: 'TCP 打洞直连',
-            value: _ds.enableTcpPunch,
-            palette: p,
-            onChanged: _ds.setEnableTcpPunch,
-          ),
-          _VioletSwitchTile(
-            icon: Icons.wifi_tethering_rounded,
-            title: 'UDP 打洞直连',
-            value: _ds.enableUdpPunch,
-            palette: p,
-            onChanged: _ds.setEnableUdpPunch,
-          ),
-          _VioletSwitchTile(
-            icon: Icons.language_rounded,
-            title: 'IPv6 点对点直连',
-            value: _ds.enableIpv6Punch,
-            palette: p,
-            onChanged: _ds.setEnableIpv6Punch,
-          ),
-          _VioletSwitchTile(
-            icon: Icons.podcasts_rounded,
-            title: 'WebRTC 穿透',
-            value: _ds.enableWebrtc,
-            palette: p,
-            onChanged: _ds.setEnableWebrtc,
-          ),
-        ]);
-      }
+      tiles.addAll([
+        _VioletSwitchTile(
+          icon: Icons.cable_rounded,
+          title: 'TCP 打洞直连',
+          value: _ds.enableTcpPunch,
+          palette: p,
+          onChanged: _ds.setEnableTcpPunch,
+        ),
+        _VioletSwitchTile(
+          icon: Icons.wifi_tethering_rounded,
+          title: 'UDP 打洞直连',
+          value: _ds.enableUdpPunch,
+          palette: p,
+          onChanged: _ds.setEnableUdpPunch,
+        ),
+        _VioletSwitchTile(
+          icon: Icons.language_rounded,
+          title: 'IPv6 点对点直连',
+          value: _ds.enableIpv6Punch,
+          palette: p,
+          onChanged: _ds.setEnableIpv6Punch,
+        ),
+        _VioletSwitchTile(
+          icon: Icons.podcasts_rounded,
+          title: 'WebRTC 穿透',
+          value: _ds.enableWebrtc,
+          palette: p,
+          onChanged: _ds.setEnableWebrtc,
+        ),
+      ]);
       if (!_ds.isUsingPublicServer) {
         tiles.add(
           _VioletSwitchTile(
@@ -1715,62 +1355,20 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
             onChanged: _ds.setAllowInsecureTlsFallback,
           ),
         );
-        if (!_ds.outgoingOnly) {
-          tiles.add(
-            _VioletSwitchTile(
-              icon: Icons.portable_wifi_off_rounded,
-              title: '强制禁用 UDP',
-              value: _ds.disableUdp,
-              palette: p,
-              onChanged: _ds.setDisableUdp,
-            ),
-          );
-        }
       }
     }
-    if (!_ds.outgoingOnly && !_ds.disableSettings && !_ds.hideSecurity) {
-      tiles.addAll([
-        _VioletSwitchTile(
-          icon: Icons.tune_rounded,
-          title: '自适应码率 (ABR)',
-          value: _ds.enableAdaptiveBitrate,
-          palette: p,
-          onChanged: _ds.setEnableAdaptiveBitrate,
-        ),
-        _VioletSwitchTile(
-          icon: Icons.videocam_outlined,
-          title: '允许录制被控会话',
-          value: _ds.enableRecordSession,
-          palette: p,
-          onChanged: _ds.setEnableRecordSession,
-        ),
-      ]);
-    }
-    if (!_ds.incomingOnly) {
-      tiles.add(
-        _VioletSwitchTile(
-          icon: Icons.fiber_manual_record_outlined,
-          title: '自动录制呼出会话',
-          subtitle: _ds.videoSaveDirectory.isEmpty
-              ? null
-              : '路径：${_ds.videoSaveDirectory}',
-          value: _ds.autoRecordOutgoing,
-          palette: p,
-          onChanged: _ds.setAutoRecordOutgoing,
-        ),
-      );
-    }
-    if (!_ds.outgoingOnly) {
-      tiles.add(
-        _VioletSwitchTile(
-          icon: Icons.voicemail_rounded,
-          title: '自动录制被控会话',
-          value: _ds.autoRecordIncoming,
-          palette: p,
-          onChanged: _ds.setAutoRecordIncoming,
-        ),
-      );
-    }
+    tiles.add(
+      _VioletSwitchTile(
+        icon: Icons.fiber_manual_record_outlined,
+        title: '自动录制远控会话',
+        subtitle: _ds.videoSaveDirectory.isEmpty
+            ? null
+            : '路径：${_ds.videoSaveDirectory}',
+        value: _ds.autoRecordOutgoing,
+        palette: p,
+        onChanged: _ds.setAutoRecordOutgoing,
+      ),
+    );
     if (tiles.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -1805,7 +1403,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'P2P 打洞、WebSocket、码率自适应与自动录屏',
+                          'P2P 打洞、WebSocket 与呼出会话录屏',
                           style: TextStyle(color: p.textMuted, fontSize: 12),
                         ),
                       ],
@@ -1842,8 +1440,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
   }
 
   Widget _buildAboutSection(VioletPalette p) {
-    final formattedId =
-        trimID(_ds.localId).isEmpty ? '获取中…' : formatID(_ds.localId);
     final shortFp = _ds.fingerprint.length > 22
         ? '${_ds.fingerprint.substring(0, 10)}…${_ds.fingerprint.substring(_ds.fingerprint.length - 8)}'
         : (_ds.fingerprint.isEmpty ? '未生成' : _ds.fingerprint);
@@ -1894,15 +1490,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           ),
         ),
         _VioletSettingTile(
-          key: const ValueKey('violet-about-copy-id'),
-          icon: Icons.badge_outlined,
-          title: '本机设备 ID',
-          trailingText: formattedId,
-          showChevron: false,
-          palette: p,
-          onTap: () => _copyValue('本机 ID', formattedId),
-        ),
-        _VioletSettingTile(
           key: const ValueKey('violet-about-copy-fp'),
           icon: Icons.fingerprint_rounded,
           title: '安全指纹',
@@ -1915,7 +1502,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           key: const ValueKey('violet-open-legacy-settings'),
           icon: Icons.settings_applications_outlined,
           title: '原版全部设置',
-          subtitle: '查看 2FA、白名单、快速部署等完整原版配置',
+          subtitle: '查看完整原版高级配置',
           palette: p,
           onTap: () => _ds.openLegacySettings(context),
         ),

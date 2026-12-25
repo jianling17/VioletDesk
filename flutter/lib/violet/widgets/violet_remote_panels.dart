@@ -726,7 +726,6 @@ Future<void> showVioletRemoteControlSheet(
   required VoidCallback onToggleControlMode,
   required VoidCallback onToggleShortcutBar,
   required VoidCallback onOpenKeyboard,
-  required VoidCallback onOpenChat,
   required VoidCallback onDisconnect,
   required VoidCallback onOpenLegacyActions,
   VioletRemoteOrientationMode orientationMode =
@@ -1187,12 +1186,13 @@ Future<void> showVioletRemoteControlSheet(
                           },
                         ),
                         _ToolTile(
-                          icon: Icons.chat_bubble_outline_rounded,
-                          label: '文字聊天',
+                          icon: Icons.view_carousel_outlined,
+                          label: '任务视图',
                           palette: p,
                           onTap: () {
                             Navigator.of(ctx).pop();
-                            onOpenChat();
+                            sendVioletKeyToFfi(ffi,
+                                name: 'VK_TAB', command: true);
                           },
                         ),
                         _ToolTile(
