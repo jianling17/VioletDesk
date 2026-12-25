@@ -992,12 +992,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
       alignment: Alignment.topCenter,
       child: Container(
         key: const ValueKey('violet-home-connect-card'),
-        padding: EdgeInsets.fromLTRB(
-          expanded ? 20 : 16,
-          expanded ? 18 : 13,
-          expanded ? 20 : 14,
-          expanded ? 20 : 13,
-        ),
+        padding: EdgeInsets.fromLTRB(16, 13, 14, expanded ? 18 : 13),
         decoration: BoxDecoration(
           color: p.surface,
           borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
@@ -1017,49 +1012,31 @@ class _VioletHomePageState extends State<VioletHomePage> {
           children: [
             Row(
               children: [
-                if (!expanded) ...[
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: p.accentSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.dialpad_rounded,
-                      size: 16,
-                      color: p.accent,
-                    ),
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: p.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '远程连接',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontSize: expanded ? 17 : 15.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (expanded) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          '跨网输入对方电脑 ID 或直连 IP 地址',
-                          style: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ],
+                  child: Icon(
+                    Icons.dialpad_rounded,
+                    size: 16,
+                    color: p.accent,
                   ),
                 ),
+                const SizedBox(width: 10),
+                Text(
+                  '远程连接',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
                 if (collapsible) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _buildCollapseToggleButton(
                     key: const ValueKey('violet-home-connect-toggle'),
                     palette: p,
@@ -1070,7 +1047,16 @@ class _VioletHomePageState extends State<VioletHomePage> {
               ],
             ),
             if (expanded) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
+              Text(
+                '跨网输入对方电脑 ID 或直连 IP 地址',
+                style: TextStyle(
+                  color: p.textMuted,
+                  fontSize: 12.2,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 key: const ValueKey('violet-remote-id-input'),
                 controller: _idController,

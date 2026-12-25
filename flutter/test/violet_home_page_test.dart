@@ -292,4 +292,30 @@ void main() {
     expect(find.byKey(const ValueKey('violet-home-lan-scan')), findsOneWidget);
     expect(find.byKey(const ValueKey('violet-home-lan-all')), findsOneWidget);
   });
+
+  testWidgets(
+      'remote connect toggle stays at exact same position when expanded and aligns with LAN toggle',
+      (tester) async {
+    final ds = _FakeHomeDataSource(lastId: '987654321');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VioletTheme.dark,
+        home: VioletHomePage(dataSource: ds),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final lanToggle = find.byKey(const ValueKey('violet-home-lan-toggle'));
+    final connectToggle =
+        find.byKey(const ValueKey('violet-home-connect-toggle'));
+    final lanRight = tester.getTopRight(lanToggle).dx;
+    final collapsedPos = tester.getTopRight(connectToggle);
+    expect(collapsedPos.dx, closeTo(lanRight, 0.5));
+
+    await tester.tap(connectToggle);
+    await tester.pumpAndSettle();
+    final expandedPos = tester.getTopRight(connectToggle);
+    expect(expandedPos.dx, closeTo(collapsedPos.dx, 0.5));
+    expect(expandedPos.dy, closeTo(collapsedPos.dy, 0.5));
+  });
 }

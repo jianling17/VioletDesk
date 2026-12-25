@@ -1171,10 +1171,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           Positioned.fill(
             child: Obx(() {
               final ffiModel = gFFI.ffiModel;
+              // 无条件读取 RxList，避免开关为 false 时短路触发 GetX Obx 异常
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
               final visible = _useTrackpadInput &&
                   _showVioletMouseButtons &&
                   !ffiModel.isPeerAndroid &&
-                  ffiModel.pi.displays.isNotEmpty &&
+                  hasDisplays &&
                   !_isMobileKeyboardVisible &&
                   !_showGestureHelp;
               return VioletFloatingMouseButtonsLayer(
@@ -1193,8 +1195,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         Positioned.fill(
           child: Obx(() {
             final ffiModel = gFFI.ffiModel;
+            final hasDisplays = ffiModel.pi.displays.isNotEmpty;
             final visible = _useCapsuleSidebar &&
-                ffiModel.pi.displays.isNotEmpty &&
+                hasDisplays &&
                 !_isMobileKeyboardVisible &&
                 !_showGestureHelp;
             return CapsuleSidebarLayer(
