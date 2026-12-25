@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
@@ -482,17 +483,94 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
   }
 
-  Widget _bottomWidget() => _showGestureHelp
-      ? getGestureHelp()
-      : (_showBar && gFFI.ffiModel.pi.displays.isNotEmpty
-          ? getBottomAppBar()
-          : Offstage());
+  bool get _useCapsuleSidebar => isAndroid;
+
+  bool get _isMobileKeyboardVisible {
+    final chatKeyboardRequested = gFFI.chatModel.softKeyboardRequested.value;
+    return keyboardVisibilityController.isVisible &&
+        (_showEdit || chatKeyboardRequested);
+  }
+
+  Widget _bottomWidget() {
+    if (_showGestureHelp) return getGestureHelp();
+    if (!_useCapsuleSidebar &&
+        _showBar &&
+        gFFI.ffiModel.pi.displays.isNotEmpty) {
+      return getBottomAppBar();
+    }
+    return Offstage();
+  }
+
+  List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) {
+    return [
+      CapsuleSidebarAction(
+        icon: Icons.close,
+        label: translate('Close'),
+        foregroundColor: const Color(0xFFFF9A9A),
+        onPressed: () => clientClose(sessionId, gFFI),
+      ),
+      if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) !=
+          'Y')
+        CapsuleSidebarAction(
+          icon: Icons.tv,
+          label: translate('Display'),
+          onPressed: () {
+            setState(() => _showEdit = false);
+            showOptions(context, widget.id, gFFI.dialogManager);
+          },
+        ),
+      if (!ffiModel.viewOnly && ffiModel.keyboard)
+        CapsuleSidebarAction(
+          icon: Icons.keyboard,
+          label: translate('Keyboard'),
+          onPressed: openKeyboard,
+        ),
+      CapsuleSidebarAction(
+        icon: Icons.message,
+        label: translate('Chat'),
+        onPressed: () => onPressedTextChat(widget.id),
+      ),
+    ];
+  }
+
+  List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) {
+    final actions = <CapsuleSidebarAction>[];
+    if (!ffiModel.viewOnly && ffiModel.keyboard) {
+      if (ffiModel.isPeerAndroid) {
+        actions.add(CapsuleSidebarAction(
+          icon: Icons.build,
+          label: translate('Mobile Actions'),
+          onPressed: () =>
+              gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI),
+        ));
+      } else if (bind.mainGetBuildinOption(
+              key: kOptionHideToolbarKeyboardSettings) !=
+          'Y') {
+        actions.add(CapsuleSidebarAction(
+          icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
+          label: translate(ffiModel.touchMode ? 'Touch mode' : 'Mouse mode'),
+          onPressed: () => setState(() => _showGestureHelp = true),
+        ));
+      }
+    }
+    actions.add(CapsuleSidebarAction(
+      icon: Icons.more_vert,
+      label: translate('More'),
+      onPressed: () {
+        setState(() => _showEdit = false);
+        showActions(widget.id);
+      },
+    ));
+    return actions;
+  }
 
   @override
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    final showActionButton = _showGestureHelp ||
+        keyboardIsVisible ||
+        (!_useCapsuleSidebar && !_showBar);
 
     return WillPopScope(
       onWillPop: () async {
@@ -732,6 +810,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           FloatingMouse(
             ffi: gFFI,
           ),
+        Positioned.fill(
+          child: Obx(() {
+            final ffiModel = gFFI.ffiModel;
+            final visible = _useCapsuleSidebar &&
+                ffiModel.pi.displays.isNotEmpty &&
+                !_isMobileKeyboardVisible &&
+                !_showGestureHelp;
+            return CapsuleSidebarLayer(
+              visible: visible,
+              leftActions: _leftCapsuleSidebarActions(ffiModel),
+              rightActions: _rightCapsuleSidebarActions(ffiModel),
+              expandLabel: translate('Show Toolbar'),
+              collapseLabel: translate('Hide Toolbar'),
+            );
+          }),
+        ),
       ]);
 
   Widget getBodyForMobile() {
