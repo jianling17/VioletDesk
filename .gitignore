@@ -4,6 +4,8 @@
 .idea
 .DS_Store
 .env
+*.local.env
+.venv/
 libsciter-gtk.so
 src/ui/inline.rs
 extractor
