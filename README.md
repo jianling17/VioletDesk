@@ -1,8 +1,8 @@
 # VioletDesk · Violet 远程
 
 <p align="center">
-  <strong>基于 RustDesk 1.5.5 二次开发的跨平台远程桌面客户端</strong><br>
-  <strong>Cross-platform remote desktop client built on RustDesk 1.5.5</strong><br><br>
+  <strong>UU 远程的移动操控体验 + RustDesk 1.5.5 私有中继二合一</strong><br>
+  <strong>Mobile-first remote desktop combining smooth touch/trackpad UX with RustDesk 1.5.5 self-hosted relay</strong><br><br>
   <a href="#中文说明">中文说明</a> •
   <a href="#english">English</a> •
   <a href="docs/violetdesk/BASELINE.md">构建基线 / Baseline</a> •
@@ -25,27 +25,27 @@
 | --- | --- |
 | 仓库与工程名 | **VioletDesk**（全端统一品牌名） |
 | Android 中文显示名 | **Violet 远程** |
-| Android 目标包名 | `top.v1olet.violetdesk`（规划与原版 RustDesk 共存） |
+| Android 独立包名 | `top.v1olet.violetdesk`（可与原版 RustDesk 共存） |
+| 核心定位 | **在家局域网免账号直连，出门同一套软件自动走私有中继** |
 | 上游源码基线 | [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk)（提交 `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`） |
 | 开源许可证 | **AGPL-3.0**（完整保留上游版权与贡献历史，见 [`LICENSE`](LICENSE)） |
 
-### 项目目标与开发方向
+### 四大核心方向
 
-VioletDesk 在保留 RustDesk 核心引擎（Rust FFI、编解码、传输与自建中继能力）的前提下，重点重做移动端交互与界面体验：
+VioletDesk 保留 RustDesk 成熟稳定的 Rust 核心引擎（FFI、编解码、打洞与私有中继），聚焦日常办公与跨网移动远控体验：
 
-- **独立移动端 UI 接管**（功能分支开发中，尚未合入 `main`）：统一采用深空灰 + 紫罗兰设计语言，重做主控台、分组设置、被控服务、设备列表、会话消息与扫码等页面。
-- **类 macOS / UU远程 操控体验**（功能分支开发中，尚未合入 `main`）：优化相对触控板指针曲线、三指拖移、自然滚动与惯性、双指缩放平移、三指横扫切窗以及悬浮快捷组合键条。
-- **可复现的基线与工具链**：记录 Windows x64 与 Android `arm64-v8a` 的完整依赖、构建步骤和校验哈希，便于持续迭代与合规分发。
+1. **同一套软件无感衔接**：在家同一 Wi‑Fi 下免账号自动发现局域网直连，出门切蜂窝网络自动走自建私有中继，无需在不同软件之间来回切换。
+2. **零套娃配置与自建体检**：内置一键配置串导入/扫码导入、自建中继端口体检（TCP 21115–21117 / UDP 21116 与 NAT 回环识别）以及一键生成 `docker-compose.yml` 与防火墙放行模板。
+3. **手机纯触控高效办公**：独立深空灰 + 紫罗兰移动 UI、左右自动收起胶囊边栏、类 macOS / UU 远程触控板（S 型加速、三指拖移、自然滚动惯性、双指缩放平移、三指横扫切窗）与全生命周期修饰键安全释放。
+4. **虚拟屏断开必回滚（规划中）**：后续在 Windows 端实现按手机比例拉起虚拟屏、DPI 缩放自动还原及崩溃/断连防黑屏保护。
 
-> 当前 `main` 分支保持为可复现的 **RustDesk 1.5.5 基线 + 工程化文档与检查脚本**；上述 UI 与交互改造在独立功能分支开发验证后按切片合入。
+### 开发进展与分支结构
 
-### 分支结构
-
-| 分支 | 用途 |
+| 分支 | 用途与当前进展 |
 | --- | --- |
 | `main` | VioletDesk 基线分支：构建记录、环境检查脚本、合规文档与项目说明 |
+| [`feat/android-capsule-sidebar`](../../tree/feat/android-capsule-sidebar) | **当前主力开发分支**：已完成 Android 全量 Violet UI 接管、UU 远程/macOS 触控板手势、切片 1（局域网主动发现 + IP 直连 + 修饰键安全释放 + 触觉反馈）与切片 2（首页直出同网发现 + 自建中继端口体检与一键 Docker Compose 模板） |
 | `upstream-sync` | 同步上游 RustDesk `1.5.5` 源码（`c8fcee54f`），保持只读跟踪 |
-| 功能分支（如 `feat/*`） | 独立开发移动端 UI 接管、胶囊侧边栏与手势交互，验证通过后合入 |
 
 ### 文档导航
 
@@ -66,7 +66,7 @@ VioletDesk 在保留 RustDesk 核心引擎（Rust FFI、编解码、传输与自
 # Windows x64 可移植版基线构建
 .\.venv\Scripts\python.exe .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
 
-# Android arm64-v8a 调试包构建（需先按基线文档准备原生依赖与 .so）
+# Android arm64-v8a 调试包增量构建（复用已编好的 jniLibs .so）
 cd flutter
 flutter build apk --debug --target-platform android-arm64 --split-per-abi
 ```
@@ -86,21 +86,23 @@ flutter build apk --debug --target-platform android-arm64 --split-per-abi
 
 - **Brand / Repository**: `VioletDesk` (unified across desktop and mobile)
 - **Android Chinese Display Name**: `Violet 远程`
+- **Android Package ID**: `top.v1olet.violetdesk` (coexists cleanly with upstream RustDesk)
 - **License**: **AGPL-3.0** — upstream copyrights, commit history, and [`LICENSE`](LICENSE) are preserved.
 
-### Direction
+### Product Focus
 
-VioletDesk keeps RustDesk's headless Rust engine (networking, codecs, FFI, and self-hosted relay support) while redesigning the mobile client experience:
+VioletDesk pairs RustDesk's proven Rust core (codecs, P2P punching, and self-hosted relay) with a redesigned mobile control experience:
 
-- **Mobile UI Takeover** *(in active development on feature branches, not yet merged into `main`)*: a unified dark slate + violet theme covering the dashboard, grouped settings, host/service control, devices, chat, and QR scanner.
-- **Refined Trackpad & Remote Controls** *(in active development on feature branches)*: macOS/UU-style relative trackpad acceleration, three-finger drag, natural scrolling with inertia, pinch-to-zoom, three-finger swipe window switching, and a floating modifier/shortcut bar.
-- **Reproducible Baselines**: documented toolchains, dependency locks, build commands, and checksums for Windows x64 and Android `arm64-v8a`.
+1. **One App for Home & Away**: zero-account LAN discovery and direct IP connections on home Wi‑Fi, seamlessly falling back to your self-hosted private relay on cellular networks.
+2. **Zero-Friction Self-Hosted Relay Setup**: built-in clipboard/QR config import, port health check (`TCP 21115–21117` / `UDP 21116`), NAT hairpin/loopback diagnostics, and one-tap `docker-compose.yml` + firewall templates.
+3. **Touch-First Mobile Productivity**: dark slate + violet UI takeover, collapsible dual capsule sidebars, macOS/UU-style trackpad (S-curve acceleration, three-finger drag, natural scroll momentum, pinch-to-zoom, three-finger swipe `Alt+Tab`), and lifecycle-safe modifier key release.
+4. **Safe Virtual Display Rollback *(Planned)***: aspect-ratio-matched Windows virtual display with DPI restoration and disconnect/crash rollback safety.
 
 ### Branch Layout
 
 - `main`: reproducible RustDesk 1.5.5 baseline, VioletDesk docs, and environment check scripts.
+- [`feat/android-capsule-sidebar`](../../tree/feat/android-capsule-sidebar): active Android development branch containing the full Violet UI takeover, trackpad & capsule sidebars, LAN discovery, modifier safety, and relay diagnostics + Docker templates.
 - `upstream-sync`: clean mirror of upstream RustDesk `1.5.5` (`c8fcee54f`).
-- `feat/*`: feature branches for UI takeover and mobile remote-control interactions.
 
 ### Documentation
 
