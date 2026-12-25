@@ -643,4 +643,43 @@ void main() {
       TrackpadHapticEvent.windowSwitch,
     ]);
   });
+
+  testWidgets(
+      'angled two-finger vertical scroll with staggered finger still scrolls without pinching',
+      (tester) async {
+    final sink = _FakeTrackpadSink();
+    await tester.pumpWidget(_host(sink));
+
+    // 模拟横屏下食指和中指存在明显倾角（y 差 35px）且先滑一指再带动另一指，伴随轻微张开
+    final indexFinger = await _down(
+      tester,
+      const Offset(260, 260),
+      pointer: 60,
+      timeStamp: const Duration(milliseconds: 0),
+    );
+    final middleFinger = await _down(
+      tester,
+      const Offset(305, 225),
+      pointer: 61,
+      timeStamp: const Duration(milliseconds: 0),
+    );
+
+    // 食指先行向上移动 46px（模拟单指抢跑上报）
+    await indexFinger.moveBy(const Offset(-12, -46),
+        timeStamp: const Duration(milliseconds: 16));
+    // 中指略微滞后并略微偏斜同向向上移动
+    await middleFinger.moveBy(const Offset(10, -40),
+        timeStamp: const Duration(milliseconds: 24));
+    await indexFinger.moveBy(const Offset(-6, -34),
+        timeStamp: const Duration(milliseconds: 40));
+    await middleFinger.moveBy(const Offset(6, -34),
+        timeStamp: const Duration(milliseconds: 40));
+    await indexFinger.up(timeStamp: const Duration(milliseconds: 56));
+    await middleFinger.up(timeStamp: const Duration(milliseconds: 56));
+    await _flush(tester);
+
+    expect(sink.scrolls, isNotEmpty);
+    expect(sink.scrolls.any((s) => s.dy < 0), isTrue);
+    expect(sink.zooms, isEmpty);
+  });
 }

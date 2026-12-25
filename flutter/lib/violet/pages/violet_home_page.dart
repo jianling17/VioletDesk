@@ -307,6 +307,10 @@ class _VioletHomePageState extends State<VioletHomePage> {
   late final IDTextEditingController _idController;
   bool _ownsGetController = false;
   int _selectedTab = 0;
+  String _lastRemoteId = '';
+  bool _lanExpanded = false;
+  bool _connectExpanded = false;
+  bool _hasInitializedCollapseState = false;
 
   @override
   void initState() {
@@ -327,14 +331,40 @@ class _VioletHomePageState extends State<VioletHomePage> {
   Future<void> _bootstrap() async {
     try {
       await _dataSource.initialize();
-      final lastId = await _dataSource.loadLastRemoteId();
+      final lastId = trimID(await _dataSource.loadLastRemoteId());
       if (!mounted) return;
+      _lastRemoteId = lastId;
       if (_idController.text.isEmpty && lastId.isNotEmpty) {
         _idController.id = lastId;
       }
+      _syncInitialCollapseState();
+      setState(() {});
     } catch (error) {
       debugPrint('VioletHomePage bootstrap failed: $error');
     }
+  }
+
+  VioletDeviceEntry? get _lastConnectedDevice {
+    final recent = _dataSource.recentDevices;
+    final cleanedLast = trimID(_lastRemoteId);
+    if (cleanedLast.isNotEmpty) {
+      for (final entry in recent) {
+        if (trimID(entry.id) == cleanedLast) return entry;
+      }
+      return VioletDeviceEntry(id: cleanedLast);
+    }
+    if (recent.isNotEmpty) return recent.first;
+    return null;
+  }
+
+  bool get _hasPairedDevice => _lastConnectedDevice != null;
+
+  void _syncInitialCollapseState() {
+    if (_hasInitializedCollapseState) return;
+    final hasPaired = _hasPairedDevice;
+    _lanExpanded = !hasPaired;
+    _connectExpanded = !hasPaired;
+    _hasInitializedCollapseState = true;
   }
 
   void _onIdChanged() {
@@ -342,7 +372,9 @@ class _VioletHomePageState extends State<VioletHomePage> {
   }
 
   void _onDataChanged() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -490,15 +522,32 @@ class _VioletHomePageState extends State<VioletHomePage> {
 
   Widget _buildDashboard(VioletPalette p) {
     final hasInput = _idController.id.isNotEmpty;
+    final lastDevice = _lastConnectedDevice;
+    final hasPaired = lastDevice != null;
+    final showLanExpanded = !hasPaired || _lanExpanded;
+    final showConnectExpanded = !hasPaired || _connectExpanded;
 
     return SafeArea(
       top: false,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
         children: [
-          _buildLanQuickSection(p),
-          const SizedBox(height: 16),
-          _buildConnectCard(p, hasInput),
+          if (lastDevice != null) ...[
+            _buildLastDeviceCard(p, lastDevice),
+            const SizedBox(height: 14),
+          ],
+          _buildLanQuickSection(
+            p,
+            collapsible: hasPaired,
+            expanded: showLanExpanded,
+          ),
+          const SizedBox(height: 14),
+          _buildConnectCard(
+            p,
+            hasInput,
+            collapsible: hasPaired,
+            expanded: showConnectExpanded,
+          ),
           const SizedBox(height: 16),
           _buildSecondaryEntries(p),
         ],
@@ -506,187 +555,70 @@ class _VioletHomePageState extends State<VioletHomePage> {
     );
   }
 
-  Widget _buildLanQuickSection(VioletPalette p) {
-    final lanDevices = _dataSource.lanDevices;
-    final scanning = _dataSource.isScanningLan;
-    final badgeText = scanning
-        ? '扫描中…'
-        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '免账号直连');
-    final badgeColor = lanDevices.isNotEmpty ? p.statusOnline : p.accent;
-
-    return Container(
-      key: const ValueKey('violet-home-lan-card'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 15),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
-        border: Border.all(color: p.borderSubtle),
-        boxShadow: [
-          BoxShadow(
-            color: badgeColor.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: badgeColor.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: scanning
-                    ? Padding(
-                        padding: const EdgeInsets.all(7),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
-                        ),
-                      )
-                    : Icon(
-                        Icons.wifi_tethering_rounded,
-                        size: 16,
-                        color: badgeColor,
-                      ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '同网直连',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: badgeColor.withOpacity(0.14),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    color: badgeColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              IconButton(
-                key: const ValueKey('violet-home-lan-scan'),
-                tooltip: '重新扫描同网设备',
-                visualDensity: VisualDensity.compact,
-                onPressed: scanning ? null : () => _dataSource.scanLan(),
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  size: 19,
-                  color: scanning ? p.textMuted.withOpacity(0.45) : p.textMuted,
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('violet-home-lan-all'),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () => _dataSource.openLanDevicesPage(context),
-                child: const Text('全部'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (lanDevices.isNotEmpty)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final device in lanDevices) ...[
-                    _LanQuickDeviceChip(
-                      device: device,
-                      palette: p,
-                      onTap: () => _handleConnect(device.id),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                ],
-              ),
-            )
-          else ...[
+  Widget _buildCollapseToggleButton({
+    required Key key,
+    required VioletPalette palette,
+    required bool expanded,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(VioletTheme.pillRadius),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: palette.surfaceElevated,
+          borderRadius: BorderRadius.circular(VioletTheme.pillRadius),
+          border: Border.all(color: palette.borderSubtle),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Text(
-              scanning
-                  ? '正在搜寻同一 Wi‑Fi 下的电脑…'
-                  : '与电脑连在同一 Wi‑Fi 时自动发现，点开即直连无需账号或中继。',
+              expanded ? '收起' : '展开',
               style: TextStyle(
-                color: p.textMuted,
-                fontSize: 12.2,
-                height: 1.4,
+                color: palette.textMuted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('violet-home-lan-scan-btn'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      side: BorderSide(color: p.borderSubtle),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: scanning ? null : () => _dataSource.scanLan(),
-                    icon: const Icon(Icons.radar_rounded, size: 16),
-                    label: Text(scanning ? '扫描中…' : '扫描同网'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('violet-home-lan-direct-ip'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
-                      side: BorderSide(color: p.borderSubtle),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _showDirectIpDialog,
-                    icon: const Icon(Icons.lan_rounded, size: 16),
-                    label: const Text('输入 IP 直连'),
-                  ),
-                ),
-              ],
+            const SizedBox(width: 2),
+            Icon(
+              expanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: palette.textMuted,
             ),
           ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildConnectCard(VioletPalette p, bool hasInput) {
-    final recent = _dataSource.recentDevices;
+  Widget _buildLastDeviceCard(VioletPalette p, VioletDeviceEntry device) {
+    final formattedId = formatID(device.id);
+    final showSubId = device.displayLabel != formattedId;
+    final platformLower = device.platform.toLowerCase();
+    final deviceIcon = platformLower.contains('mac')
+        ? Icons.laptop_mac_rounded
+        : (platformLower.contains('android')
+            ? Icons.phone_android_rounded
+            : (platformLower.contains('linux')
+                ? Icons.terminal_rounded
+                : Icons.desktop_windows_rounded));
+
     return Container(
-      key: const ValueKey('violet-home-connect-card'),
-      padding: const EdgeInsets.all(20),
+      key: const ValueKey('violet-home-last-card'),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
-        border: Border.all(color: p.borderSubtle),
+        border: Border.all(color: p.accent.withOpacity(0.45), width: 1.1),
         boxShadow: [
           BoxShadow(
-            color: p.accent.withOpacity(0.08),
+            color: p.accent.withOpacity(0.14),
             blurRadius: 24,
             offset: const Offset(0, 10),
           ),
@@ -695,146 +627,127 @@ class _VioletHomePageState extends State<VioletHomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '远程连接',
-            style: TextStyle(
-              color: p.textPrimary,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '跨网输入对方电脑 ID 或直连 IP 地址',
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: 12.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const ValueKey('violet-remote-id-input'),
-            controller: _idController,
-            autocorrect: false,
-            enableSuggestions: false,
-            keyboardType: TextInputType.visiblePassword,
-            textInputAction: TextInputAction.go,
-            inputFormatters: [IDTextInputFormatter()],
-            onSubmitted: (_) => _handleConnect(),
-            style: TextStyle(
-              color: p.textPrimary,
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-            decoration: InputDecoration(
-              hintText: '例如 123 456 789',
-              hintStyle: TextStyle(
-                color: p.textMuted.withOpacity(0.55),
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
-              ),
-              filled: true,
-              fillColor: p.inputFill,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
-                borderSide: BorderSide(
-                  color: p.accent.withOpacity(0.8),
-                  width: 1.5,
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: p.accentSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.history_rounded, size: 13, color: p.accent),
+                    const SizedBox(width: 4),
+                    Text(
+                      '上次连接',
+                      style: TextStyle(
+                        color: p.accent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              suffixIcon: hasInput
-                  ? IconButton(
-                      tooltip: '清空',
-                      onPressed: () => _idController.clear(),
-                      icon: Icon(Icons.close_rounded, color: p.textMuted),
-                    )
-                  : IconButton(
-                      tooltip: '粘贴',
-                      onPressed: _pasteFromClipboard,
-                      icon: Icon(
-                        Icons.content_paste_rounded,
-                        color: p.textMuted,
-                        size: 20,
+              const Spacer(),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: device.online
+                      ? p.statusOnline
+                      : p.textMuted.withOpacity(0.45),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                device.online ? '在线' : '点此重连',
+                style: TextStyle(
+                  color: device.online ? p.statusOnline : p.textMuted,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  gradient: p.accentGradient,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(deviceIcon, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.displayLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-            ),
-          ),
-          if (recent.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              '最近连接',
-              style: TextStyle(
-                color: p.textMuted,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final device in recent) ...[
-                    _RecentDevicePill(
-                      device: device,
-                      palette: p,
-                      onTap: () => _handleConnect(device.id),
-                    ),
-                    const SizedBox(width: 8),
+                    if (showSubId) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        formattedId,
+                        style: TextStyle(
+                          color: p.textMuted,
+                          fontSize: 12.5,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
-          const SizedBox(height: 18),
+            ],
+          ),
+          const SizedBox(height: 16),
           Container(
             decoration: BoxDecoration(
-              gradient: hasInput ? p.accentGradient : null,
-              color: hasInput ? null : p.surfaceElevated,
+              gradient: p.accentGradient,
               borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
-              boxShadow: hasInput
-                  ? [
-                      BoxShadow(
-                        color: p.accent.withOpacity(0.32),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
-                      ),
-                    ]
-                  : null,
+              boxShadow: [
+                BoxShadow(
+                  color: p.accent.withOpacity(0.32),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                key: const ValueKey('violet-connect-button'),
-                onTap: () => _handleConnect(),
+                key: const ValueKey('violet-home-last-connect'),
+                onTap: () => _handleConnect(device.id),
                 borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 20,
-                        color: hasInput ? Colors.white : p.textMuted,
-                      ),
-                      const SizedBox(width: 8),
+                      Icon(Icons.play_arrow_rounded,
+                          size: 22, color: Colors.white),
+                      SizedBox(width: 6),
                       Text(
-                        '发起连接',
+                        '一键连接上次设备',
                         style: TextStyle(
-                          color: hasInput ? Colors.white : p.textMuted,
+                          color: Colors.white,
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -846,6 +759,439 @@ class _VioletHomePageState extends State<VioletHomePage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLanQuickSection(
+    VioletPalette p, {
+    required bool collapsible,
+    required bool expanded,
+  }) {
+    final lanDevices = _dataSource.lanDevices;
+    final scanning = _dataSource.isScanningLan;
+    final badgeText = scanning
+        ? '扫描中…'
+        : (lanDevices.isNotEmpty ? '发现 ${lanDevices.length} 台' : '免账号直连');
+    final badgeColor = lanDevices.isNotEmpty ? p.statusOnline : p.accent;
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Container(
+        key: const ValueKey('violet-home-lan-card'),
+        padding: EdgeInsets.fromLTRB(16, 13, 14, expanded ? 15 : 13),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
+          border: Border.all(color: p.borderSubtle),
+          boxShadow: expanded
+              ? [
+                  BoxShadow(
+                    color: badgeColor.withOpacity(0.08),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: scanning
+                      ? Padding(
+                          padding: const EdgeInsets.all(7),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(badgeColor),
+                          ),
+                        )
+                      : Icon(
+                          Icons.wifi_tethering_rounded,
+                          size: 16,
+                          color: badgeColor,
+                        ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  '同网直连',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(
+                      color: badgeColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (expanded) ...[
+                  IconButton(
+                    key: const ValueKey('violet-home-lan-scan'),
+                    tooltip: '重新扫描同网设备',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: scanning ? null : () => _dataSource.scanLan(),
+                    icon: Icon(
+                      Icons.refresh_rounded,
+                      size: 19,
+                      color: scanning
+                          ? p.textMuted.withOpacity(0.45)
+                          : p.textMuted,
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('violet-home-lan-all'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _dataSource.openLanDevicesPage(context),
+                    child: const Text('全部'),
+                  ),
+                ],
+                if (collapsible) ...[
+                  const SizedBox(width: 4),
+                  _buildCollapseToggleButton(
+                    key: const ValueKey('violet-home-lan-toggle'),
+                    palette: p,
+                    expanded: expanded,
+                    onTap: () => setState(() => _lanExpanded = !expanded),
+                  ),
+                ],
+              ],
+            ),
+            if (expanded) ...[
+              const SizedBox(height: 10),
+              if (lanDevices.isNotEmpty)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final device in lanDevices) ...[
+                        _LanQuickDeviceChip(
+                          device: device,
+                          palette: p,
+                          onTap: () => _handleConnect(device.id),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                )
+              else ...[
+                Text(
+                  scanning
+                      ? '正在搜寻同一 Wi‑Fi 下的电脑…'
+                      : '与电脑连在同一 Wi‑Fi 时自动发现，点开即直连无需账号或中继。',
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 12.2,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('violet-home-lan-scan-btn'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          side: BorderSide(color: p.borderSubtle),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed:
+                            scanning ? null : () => _dataSource.scanLan(),
+                        icon: const Icon(Icons.radar_rounded, size: 16),
+                        label: Text(scanning ? '扫描中…' : '扫描同网'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('violet-home-lan-direct-ip'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          side: BorderSide(color: p.borderSubtle),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _showDirectIpDialog,
+                        icon: const Icon(Icons.lan_rounded, size: 16),
+                        label: const Text('输入 IP 直连'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConnectCard(
+    VioletPalette p,
+    bool hasInput, {
+    required bool collapsible,
+    required bool expanded,
+  }) {
+    final recent = _dataSource.recentDevices;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: Container(
+        key: const ValueKey('violet-home-connect-card'),
+        padding: EdgeInsets.fromLTRB(
+          expanded ? 20 : 16,
+          expanded ? 18 : 13,
+          expanded ? 20 : 14,
+          expanded ? 20 : 13,
+        ),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(VioletTheme.cardRadius + 2),
+          border: Border.all(color: p.borderSubtle),
+          boxShadow: expanded
+              ? [
+                  BoxShadow(
+                    color: p.accent.withOpacity(0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (!expanded) ...[
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: p.accentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.dialpad_rounded,
+                      size: 16,
+                      color: p.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '远程连接',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: expanded ? 17 : 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (expanded) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          '跨网输入对方电脑 ID 或直连 IP 地址',
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (collapsible) ...[
+                  const SizedBox(width: 8),
+                  _buildCollapseToggleButton(
+                    key: const ValueKey('violet-home-connect-toggle'),
+                    palette: p,
+                    expanded: expanded,
+                    onTap: () => setState(() => _connectExpanded = !expanded),
+                  ),
+                ],
+              ],
+            ),
+            if (expanded) ...[
+              const SizedBox(height: 16),
+              TextField(
+                key: const ValueKey('violet-remote-id-input'),
+                controller: _idController,
+                autocorrect: false,
+                enableSuggestions: false,
+                keyboardType: TextInputType.visiblePassword,
+                textInputAction: TextInputAction.go,
+                inputFormatters: [IDTextInputFormatter()],
+                onSubmitted: (_) => _handleConnect(),
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.8,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                decoration: InputDecoration(
+                  hintText: '例如 123 456 789',
+                  hintStyle: TextStyle(
+                    color: p.textMuted.withOpacity(0.55),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  filled: true,
+                  fillColor: p.inputFill,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                  border: OutlineInputBorder(
+                    borderRadius:
+                        BorderRadius.circular(VioletTheme.inputRadius),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius:
+                        BorderRadius.circular(VioletTheme.inputRadius),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius:
+                        BorderRadius.circular(VioletTheme.inputRadius),
+                    borderSide: BorderSide(
+                      color: p.accent.withOpacity(0.8),
+                      width: 1.5,
+                    ),
+                  ),
+                  suffixIcon: hasInput
+                      ? IconButton(
+                          tooltip: '清空',
+                          onPressed: () => _idController.clear(),
+                          icon: Icon(Icons.close_rounded, color: p.textMuted),
+                        )
+                      : IconButton(
+                          tooltip: '粘贴',
+                          onPressed: _pasteFromClipboard,
+                          icon: Icon(
+                            Icons.content_paste_rounded,
+                            color: p.textMuted,
+                            size: 20,
+                          ),
+                        ),
+                ),
+              ),
+              if (recent.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  '最近连接',
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final device in recent) ...[
+                        _RecentDevicePill(
+                          device: device,
+                          palette: p,
+                          onTap: () => _handleConnect(device.id),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Container(
+                decoration: BoxDecoration(
+                  gradient: hasInput ? p.accentGradient : null,
+                  color: hasInput ? null : p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(VioletTheme.inputRadius),
+                  boxShadow: hasInput
+                      ? [
+                          BoxShadow(
+                            color: p.accent.withOpacity(0.32),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('violet-connect-button'),
+                    onTap: () => _handleConnect(),
+                    borderRadius:
+                        BorderRadius.circular(VioletTheme.inputRadius),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 20,
+                            color: hasInput ? Colors.white : p.textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '发起连接',
+                            style: TextStyle(
+                              color: hasInput ? Colors.white : p.textMuted,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

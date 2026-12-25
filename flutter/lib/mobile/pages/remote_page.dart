@@ -8,6 +8,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
+import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
@@ -98,6 +99,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showVioletShortcutBar = false;
   late VioletRemoteOrientationMode _orientationMode =
       VioletOrientationController.instance.defaultRemoteMode;
+  VioletSidebarConfig _sidebarConfig = VioletSidebarConfigStore.load();
+  Offset? _lastSidebarTapOrigin;
   final VioletShortcutController _violetShortcutController =
       VioletShortcutController();
   String _value = '';
@@ -371,7 +374,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       });
     }
     // update for Scaffold
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _handleIOSSoftKeyboardInput(String newValue) {
@@ -525,11 +528,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     setState(() => _showEdit = false);
     _timer?.cancel();
     _timer = Timer(kMobileDelaySoftKeyboard, () {
+      if (!mounted) return;
       // show now, and sleep a while to requestFocus to
       // make sure edit ready, so that keyboard won't show/hide/show/hide happen
       setState(() => _showEdit = true);
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted) return;
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
         _mobileFocusNode.requestFocus();
@@ -590,6 +595,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _setRemoteOrientationMode(_orientationMode.next);
   }
 
+  void _updateSidebarConfig(VioletSidebarConfig next) {
+    if (mounted) {
+      setState(() => _sidebarConfig = next);
+    } else {
+      _sidebarConfig = next;
+    }
+    unawaited(VioletSidebarConfigStore.save(next));
+  }
+
+  void _openSidebarSettings() {
+    showVioletSidebarSettingsSheet(
+      context,
+      initialConfig: _sidebarConfig,
+      onChanged: _updateSidebarConfig,
+    );
+  }
+
   void _openVioletControlSheet(FfiModel ffiModel) {
     setState(() => _showEdit = false);
     showVioletRemoteControlSheet(
@@ -598,7 +620,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       ffi: gFFI,
       shortcutBarVisible: _showVioletShortcutBar,
       orientationMode: _orientationMode,
+      revealOrigin: _lastSidebarTapOrigin,
       onChangeOrientationMode: _setRemoteOrientationMode,
+      onOpenSidebarSettings: _openSidebarSettings,
       lockedModifierLabels: _violetShortcutController.lockedLabels,
       onReleaseAllKeys: () =>
           unawaited(_releaseAllVioletModifiers(notify: true)),
@@ -626,25 +650,63 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
-  List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) {
-    return [
-      CapsuleSidebarAction(
-        icon: Icons.close,
-        label: '断开连接',
-        caption: '断开',
-        foregroundColor: const Color(0xFFFF9A9A),
-        onPressed: () => clientClose(sessionId, gFFI),
-      ),
-      if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) !=
-          'Y')
-        CapsuleSidebarAction(
+  CapsuleSidebarAction? _buildSidebarAction(
+    VioletSidebarActionId id,
+    FfiModel ffiModel,
+  ) {
+    final canControl = !ffiModel.viewOnly && ffiModel.keyboard;
+    switch (id) {
+      case VioletSidebarActionId.close:
+        return CapsuleSidebarAction(
+          icon: Icons.close,
+          label: '断开连接',
+          caption: '断开',
+          foregroundColor: const Color(0xFFFF9A9A),
+          onPressed: () => clientClose(sessionId, gFFI),
+        );
+      case VioletSidebarActionId.panel:
+        if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) ==
+            'Y') {
+          return null;
+        }
+        return CapsuleSidebarAction(
           icon: Icons.tune_rounded,
           label: '控制面板',
           caption: '面板',
           onPressed: () => _openVioletControlSheet(ffiModel),
-        ),
-      if (!ffiModel.viewOnly && ffiModel.keyboard)
-        CapsuleSidebarAction(
+        );
+      case VioletSidebarActionId.keyboard:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.keyboard,
+          label: '系统键盘',
+          caption: '键盘',
+          onPressed: () {
+            setState(() => _showVioletShortcutBar = false);
+            openKeyboard();
+          },
+        );
+      case VioletSidebarActionId.controlMode:
+        if (!canControl) return null;
+        final modeLabel = ffiModel.touchMode ? '触屏' : '触控板';
+        return CapsuleSidebarAction(
+          icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
+          label: modeLabel,
+          caption: modeLabel,
+          selected: true,
+          onPressed: () => _toggleAndroidControlMode(ffiModel),
+        );
+      case VioletSidebarActionId.resetZoom:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.fit_screen_rounded,
+          label: '还原缩放',
+          caption: '还原',
+          onPressed: () => gFFI.canvasModel.reset(),
+        );
+      case VioletSidebarActionId.shortcuts:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
           icon: Icons.keyboard_command_key_rounded,
           label: '组合键',
           caption: '组合键',
@@ -659,68 +721,59 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               _showVioletShortcutBar = next;
             });
           },
-        ),
-      if (!ffiModel.viewOnly && ffiModel.keyboard)
-        CapsuleSidebarAction(
-          icon: Icons.keyboard,
-          label: '系统键盘',
-          caption: '键盘',
-          onPressed: () {
-            setState(() => _showVioletShortcutBar = false);
-            openKeyboard();
-          },
-        ),
-    ];
-  }
-
-  List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) {
-    final actions = <CapsuleSidebarAction>[];
-    if (!ffiModel.viewOnly && ffiModel.keyboard) {
-      final modeLabel = ffiModel.touchMode ? '触屏' : '触控板';
-      actions.add(CapsuleSidebarAction(
-        icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
-        label: modeLabel,
-        caption: modeLabel,
-        selected: true,
-        onPressed: () => _toggleAndroidControlMode(ffiModel),
-      ));
-      actions.add(CapsuleSidebarAction(
-        icon: Icons.fit_screen_rounded,
-        label: '还原缩放',
-        caption: '还原',
-        onPressed: () => gFFI.canvasModel.reset(),
-      ));
-      actions.add(CapsuleSidebarAction(
-        icon: Icons.help_outline_rounded,
-        label: '手势指南',
-        caption: '手势',
-        onPressed: () => showVioletGestureGuideDialog(context),
-      ));
-      if (ffiModel.isPeerAndroid) {
-        actions.add(CapsuleSidebarAction(
+        );
+      case VioletSidebarActionId.gestureGuide:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.help_outline_rounded,
+          label: '手势指南',
+          caption: '手势',
+          onPressed: () => showVioletGestureGuideDialog(context),
+        );
+      case VioletSidebarActionId.orientation:
+        return CapsuleSidebarAction(
+          icon: _orientationMode.icon,
+          label: '屏幕方向：${_orientationMode.label}',
+          caption: _orientationMode.shortLabel,
+          selected: _orientationMode == VioletRemoteOrientationMode.auto,
+          onPressed: _cycleRemoteOrientationMode,
+        );
+      case VioletSidebarActionId.mobileActions:
+        if (!canControl || !ffiModel.isPeerAndroid) return null;
+        return CapsuleSidebarAction(
           icon: Icons.build,
           label: translate('Mobile Actions'),
           caption: '安卓键',
           onPressed: () =>
               gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI),
-        ));
-      }
+        );
+      case VioletSidebarActionId.more:
+        return CapsuleSidebarAction(
+          icon: Icons.more_vert,
+          label: '更多控制',
+          caption: '更多',
+          onPressed: () => _openVioletControlSheet(ffiModel),
+        );
     }
-    actions.add(CapsuleSidebarAction(
-      icon: _orientationMode.icon,
-      label: '屏幕方向：${_orientationMode.label}',
-      caption: _orientationMode.shortLabel,
-      selected: _orientationMode == VioletRemoteOrientationMode.auto,
-      onPressed: _cycleRemoteOrientationMode,
-    ));
-    actions.add(CapsuleSidebarAction(
-      icon: Icons.more_vert,
-      label: '更多控制',
-      caption: '更多',
-      onPressed: () => _openVioletControlSheet(ffiModel),
-    ));
-    return actions;
   }
+
+  List<CapsuleSidebarAction> _resolveSidebarActions(
+    List<VioletSidebarActionId> ids,
+    FfiModel ffiModel,
+  ) {
+    final result = <CapsuleSidebarAction>[];
+    for (final id in ids) {
+      final action = _buildSidebarAction(id, ffiModel);
+      if (action != null) result.add(action);
+    }
+    return result;
+  }
+
+  List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) =>
+      _resolveSidebarActions(_sidebarConfig.leftActions, ffiModel);
+
+  List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) =>
+      _resolveSidebarActions(_sidebarConfig.rightActions, ffiModel);
 
   @override
   Widget build(BuildContext context) {
@@ -990,6 +1043,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               visible: visible,
               leftActions: _leftCapsuleSidebarActions(ffiModel),
               rightActions: _rightCapsuleSidebarActions(ffiModel),
+              leftYFraction: _sidebarConfig.leftYFraction,
+              rightYFraction: _sidebarConfig.rightYFraction,
+              onActionTapOrigin: (origin) => _lastSidebarTapOrigin = origin,
+              onPositionChanged: (edge, yFraction) {
+                final next = edge == CapsuleSidebarEdge.left
+                    ? _sidebarConfig.withPositions(leftYFraction: yFraction)
+                    : _sidebarConfig.withPositions(rightYFraction: yFraction);
+                _updateSidebarConfig(next);
+              },
               expandLabel: translate('Show Toolbar'),
               collapseLabel: translate('Hide Toolbar'),
             );

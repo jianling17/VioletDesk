@@ -15,6 +15,7 @@ import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
 import 'package:flutter_hbb/violet/pages/violet_relay_diagnostics_page.dart';
+import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
 @immutable
@@ -77,6 +78,7 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
   void openProxyConfig(BuildContext context);
   void openQrScanner(BuildContext context);
   void openKeyboardShortcuts(BuildContext context);
+  void openSidebarSettings(BuildContext context) {}
   void openLegacySettings(BuildContext context);
 
   Future<void> setDefaultTouchMode(bool touchMode);
@@ -369,6 +371,16 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
       MaterialPageRoute(builder: (_) => const MobileKeyboardShortcutsPage()),
     )
         .then((_) => _safeNotify());
+  }
+
+  @override
+  void openSidebarSettings(BuildContext context) {
+    final config = VioletSidebarConfigStore.load();
+    showVioletSidebarSettingsSheet(
+      context,
+      initialConfig: config,
+      onChanged: (next) => VioletSidebarConfigStore.save(next),
+    );
   }
 
   @override
@@ -1228,6 +1240,14 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           value: _ds.keepAwakeDuringSession,
           palette: p,
           onChanged: _ds.setKeepAwakeDuringSession,
+        ),
+        _VioletSettingTile(
+          key: const ValueKey('violet-setting-sidebar-layout'),
+          icon: Icons.view_sidebar_rounded,
+          title: '远控侧边栏设置',
+          subtitle: '自定义左右侧边栏功能，长按三条杠可上下拖动位置',
+          palette: p,
+          onTap: () => _ds.openSidebarSettings(context),
         ),
       ],
     );

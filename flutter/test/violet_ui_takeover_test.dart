@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/violet/pages/violet_devices_page.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
+import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -371,5 +372,97 @@ void main() {
         DeviceOrientation.landscapeRight,
       ],
     );
+  });
+
+  test('VioletSidebarConfig defaults, guards panel hiding, and round-trips JSON',
+      () {
+    final defaults = VioletSidebarConfig.defaults();
+    expect(
+      defaults.rightActions,
+      [
+        VioletSidebarActionId.close,
+        VioletSidebarActionId.panel,
+        VioletSidebarActionId.keyboard,
+        VioletSidebarActionId.controlMode,
+        VioletSidebarActionId.resetZoom,
+      ],
+    );
+    expect(
+      defaults.leftActions,
+      containsAll([
+        VioletSidebarActionId.shortcuts,
+        VioletSidebarActionId.gestureGuide,
+        VioletSidebarActionId.orientation,
+        VioletSidebarActionId.more,
+      ]),
+    );
+
+    // 控制面板不允许被隐藏到「无」
+    final stillHasPanel = defaults.withPlacement(
+      VioletSidebarActionId.panel,
+      VioletSidebarPlacement.hidden,
+    );
+    expect(stillHasPanel.placementOf(VioletSidebarActionId.panel),
+        VioletSidebarPlacement.right);
+
+    final customized = defaults
+        .withPlacement(
+            VioletSidebarActionId.keyboard, VioletSidebarPlacement.left)
+        .withPlacement(
+            VioletSidebarActionId.gestureGuide, VioletSidebarPlacement.hidden)
+        .withPositions(leftYFraction: 0.25, rightYFraction: 0.8);
+
+    final decoded = VioletSidebarConfig.decode(customized.encode());
+    expect(decoded.placementOf(VioletSidebarActionId.keyboard),
+        VioletSidebarPlacement.left);
+    expect(decoded.placementOf(VioletSidebarActionId.gestureGuide),
+        VioletSidebarPlacement.hidden);
+    expect(decoded.leftYFraction, closeTo(0.25, 0.001));
+    expect(decoded.rightYFraction, closeTo(0.8, 0.001));
+  });
+
+  testWidgets('showVioletSidebarSettingsSheet stays <= half width on landscape',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 420);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    VioletSidebarConfig latest = VioletSidebarConfig.defaults();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VioletTheme.dark,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => showVioletSidebarSettingsSheet(
+                  context,
+                  initialConfig: latest,
+                  onChanged: (next) => latest = next,
+                ),
+                child: const Text('打开设置'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开设置'));
+    await tester.pumpAndSettle();
+
+    final sheetWidth = tester
+        .getSize(find.byKey(const ValueKey('violet-sidebar-reset-default'))
+            .first)
+        .width;
+    expect(sheetWidth, lessThan(450));
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-cfg-close-left')));
+    await tester.pump();
+    expect(latest.placementOf(VioletSidebarActionId.close),
+        VioletSidebarPlacement.left);
   });
 }

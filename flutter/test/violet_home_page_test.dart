@@ -7,10 +7,17 @@ import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeHomeDataSource extends VioletHomeDataSource {
-  final List<VioletDeviceEntry> _recent = const [
-    VioletDeviceEntry(id: '987654321', alias: '工作站', online: true),
-    VioletDeviceEntry(id: '555666777', online: false),
-  ];
+  _FakeHomeDataSource({
+    List<VioletDeviceEntry>? recent,
+    this.lastId = '',
+  }) : _recent = recent ??
+            const [
+              VioletDeviceEntry(id: '987654321', alias: '工作站', online: true),
+              VioletDeviceEntry(id: '555666777', online: false),
+            ];
+
+  final List<VioletDeviceEntry> _recent;
+  final String lastId;
   List<VioletDeviceEntry> _lan = const [];
 
   String? lastConnectedId;
@@ -33,7 +40,7 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   Future<void> initialize() async {}
 
   @override
-  Future<String> loadLastRemoteId() async => '';
+  Future<String> loadLastRemoteId() async => lastId;
 
   @override
   Future<void> scanLan() async {
@@ -84,9 +91,9 @@ void main() {
   });
 
   testWidgets(
-      'dashboard places LAN above remote connect, removes host/chat clutter, and handles connection',
+      'paired home shows last device card on top with collapsible LAN and remote cards',
       (tester) async {
-    final ds = _FakeHomeDataSource();
+    final ds = _FakeHomeDataSource(lastId: '987654321');
     await tester.pumpWidget(
       MaterialApp(
         theme: VioletTheme.dark,
@@ -95,20 +102,33 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 同网直连卡片必须在远程连接卡片之上，且不再展示被控与聊天入口
+    final lastTop =
+        tester.getTopLeft(find.byKey(const ValueKey('violet-home-last-card'))).dy;
     final lanTop =
         tester.getTopLeft(find.byKey(const ValueKey('violet-home-lan-card'))).dy;
     final connectTop = tester
         .getTopLeft(find.byKey(const ValueKey('violet-home-connect-card')))
         .dy;
+    expect(lastTop, lessThan(lanTop));
     expect(lanTop, lessThan(connectTop));
+
+    // 默认收起同网直连与远程连接，但保留展开按钮
+    expect(find.byKey(const ValueKey('violet-home-lan-toggle')), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('violet-home-connect-toggle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('violet-remote-id-input')), findsNothing);
     expect(find.text('本机设备 ID'), findsNothing);
     expect(find.text('被控服务'), findsNothing);
     expect(find.text('会话消息'), findsNothing);
 
-    expect(find.text('工作站'), findsOneWidget);
-    expect(find.text('555 666 777'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('violet-home-last-connect')));
+    await tester.pump();
+    expect(ds.lastConnectedId, '987654321');
 
+    // 展开远程连接并输入新 ID
+    await tester.tap(find.byKey(const ValueKey('violet-home-connect-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('violet-remote-id-input')), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('violet-remote-id-input')),
       '111222333',
@@ -123,10 +143,15 @@ void main() {
     await tester.pump();
     expect(ds.lastConnectedId, '111222333');
 
-    await tester.tap(find.text('工作站'));
-    await tester.pump();
-    expect(ds.lastConnectedId, '987654321');
+    // 再次收起远程连接
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('violet-home-connect-toggle')),
+    );
+    await tester.tap(find.byKey(const ValueKey('violet-home-connect-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('violet-remote-id-input')), findsNothing);
 
+    // 快捷卡片入口
     final relayQuick = find.byKey(const ValueKey('violet-quick-relay'));
     await tester.ensureVisible(relayQuick);
     await tester.pumpAndSettle();
@@ -140,51 +165,10 @@ void main() {
     expect(ds.qrOpened, 1);
   });
 
-  testWidgets('dual-tab nav and hidden long-press legacy switch work',
+  testWidgets(
+      'unpaired home hides last device card and expands LAN above remote without collapse toggles',
       (tester) async {
-    final ds = _FakeHomeDataSource();
-    var switchedToLegacy = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
-    addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: VioletTheme.dark,
-        home: VioletHomePage(
-          dataSource: ds,
-          onSwitchToLegacyUi: () => switchedToLegacy = true,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('violet-nav-home')), findsOneWidget);
-    expect(find.byKey(const ValueKey('violet-nav-settings')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('violet-nav-settings')));
-    await tester.pumpAndSettle();
-    expect(find.text('模拟设置页'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('violet-nav-home')));
-    await tester.pumpAndSettle();
-    expect(find.text('远程连接'), findsOneWidget);
-
-    await tester.longPress(find.byKey(const ValueKey('violet-brand-title')));
-    await tester.pumpAndSettle();
-    expect(find.text('切换回原版 UI'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('violet-confirm-legacy-ui')));
-    await tester.pumpAndSettle();
-    expect(switchedToLegacy, isTrue);
-  });
-
-  testWidgets('dashboard LAN card scans, opens direct IP, and connects LAN peers',
-      (tester) async {
-    final ds = _FakeHomeDataSource();
+    final ds = _FakeHomeDataSource(recent: const [], lastId: '');
     await tester.pumpWidget(
       MaterialApp(
         theme: VioletTheme.dark,
@@ -193,7 +177,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('violet-home-lan-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('violet-home-last-card')), findsNothing);
+    expect(find.byKey(const ValueKey('violet-home-lan-toggle')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('violet-home-connect-toggle')), findsNothing);
+
+    final lanTop =
+        tester.getTopLeft(find.byKey(const ValueKey('violet-home-lan-card'))).dy;
+    final connectTop = tester
+        .getTopLeft(find.byKey(const ValueKey('violet-home-connect-card')))
+        .dy;
+    expect(lanTop, lessThan(connectTop));
     expect(find.text('免账号直连'), findsOneWidget);
 
     final scanBtn = find.byKey(const ValueKey('violet-home-lan-scan-btn'));
@@ -202,13 +196,6 @@ void main() {
     await tester.tap(scanBtn);
     await tester.pump();
     expect(ds.lanScanCount, 1);
-
-    final allBtn = find.byKey(const ValueKey('violet-home-lan-all'));
-    await tester.ensureVisible(allBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(allBtn);
-    await tester.pump();
-    expect(ds.lanDevicesOpened, 1);
 
     final directIpBtn = find.byKey(const ValueKey('violet-home-lan-direct-ip'));
     await tester.ensureVisible(directIpBtn);
@@ -233,7 +220,6 @@ void main() {
     ]);
     await tester.pumpAndSettle();
     expect(find.text('发现 1 台'), findsOneWidget);
-    expect(find.text('书房台式机'), findsOneWidget);
 
     final lanPeerChip = find.text('书房台式机');
     await tester.ensureVisible(lanPeerChip);
@@ -241,5 +227,44 @@ void main() {
     await tester.tap(lanPeerChip);
     await tester.pump();
     expect(ds.lastConnectedId, '888999000');
+  });
+
+  testWidgets('dual-tab nav and hidden long-press legacy switch work',
+      (tester) async {
+    final ds = _FakeHomeDataSource();
+    var switchedToLegacy = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VioletTheme.dark,
+        home: VioletHomePage(
+          dataSource: ds,
+          onSwitchToLegacyUi: () => switchedToLegacy = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('violet-nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('模拟设置页'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('violet-nav-home')));
+    await tester.pumpAndSettle();
+    expect(find.text('上次连接'), findsOneWidget);
+
+    await tester.longPress(find.byKey(const ValueKey('violet-brand-title')));
+    await tester.pumpAndSettle();
+    expect(find.text('切换回原版 UI'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('violet-confirm-legacy-ui')));
+    await tester.pumpAndSettle();
+    expect(switchedToLegacy, isTrue);
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -731,6 +733,8 @@ Future<void> showVioletRemoteControlSheet(
   VioletRemoteOrientationMode orientationMode =
       VioletRemoteOrientationMode.landscape,
   ValueChanged<VioletRemoteOrientationMode>? onChangeOrientationMode,
+  VoidCallback? onOpenSidebarSettings,
+  Offset? revealOrigin,
   List<String> lockedModifierLabels = const [],
   VoidCallback? onReleaseAllKeys,
 }) async {
@@ -756,29 +760,60 @@ Future<void> showVioletRemoteControlSheet(
   var currentOrientationMode = orientationMode;
   var canvasLocked = ffi.canvasModel.locked;
 
-  await showModalBottomSheet<void>(
+  await showGeneralDialog<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: p.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    builder: (sheetCtx) {
+    barrierDismissible: true,
+    barrierLabel: '关闭控制面板',
+    barrierColor: Colors.black.withOpacity(0.46),
+    transitionDuration: const Duration(milliseconds: 340),
+    pageBuilder: (dialogCtx, _, __) {
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
           final pi = ffi.ffiModel.pi;
           final isTouchMode = ffi.ffiModel.touchMode;
           final peerTitle =
               pi.hostname.isNotEmpty ? pi.hostname : formatID(peerId);
+          final screenSize = MediaQuery.of(ctx).size;
+          final isWide = screenSize.width >= 600;
+          // 横屏 / 宽屏下控制在屏幕宽度一半以内，保留左右视野看远端画面
+          final sheetMaxWidth = isWide
+              ? (screenSize.width * 0.48).clamp(320.0, 420.0).toDouble()
+              : screenSize.width;
 
           return SafeArea(
             top: false,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(ctx).size.height * 0.82,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+            child: Align(
+              alignment: isWide ? Alignment.center : Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: sheetMaxWidth,
+                  maxHeight: screenSize.height * 0.84,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    margin: isWide
+                        ? const EdgeInsets.symmetric(vertical: 12)
+                        : EdgeInsets.zero,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: isWide
+                          ? BorderRadius.circular(24)
+                          : const BorderRadius.vertical(
+                              top: Radius.circular(24)),
+                      border: isWide
+                          ? Border.all(color: p.borderSubtle)
+                          : null,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.42),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
+                    ),
+                    child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -1159,12 +1194,12 @@ Future<void> showVioletRemoteControlSheet(
                     _SheetSectionTitle(title: '快捷工具', palette: p),
                     const SizedBox(height: 10),
                     GridView.count(
-                      crossAxisCount: 4,
+                      crossAxisCount: 3,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 0.95,
+                      mainAxisSpacing: 9,
+                      crossAxisSpacing: 9,
+                      childAspectRatio: 1.25,
                       children: [
                         _ToolTile(
                           icon: Icons.keyboard_command_key_rounded,
@@ -1232,6 +1267,17 @@ Future<void> showVioletRemoteControlSheet(
                                 name: 'VK_D', command: true);
                           },
                         ),
+                        if (onOpenSidebarSettings != null)
+                          _ToolTile(
+                            key: const ValueKey('violet-panel-sidebar-settings'),
+                            icon: Icons.view_sidebar_rounded,
+                            label: '侧边栏设置',
+                            palette: p,
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              onOpenSidebarSettings();
+                            },
+                          ),
                         _ToolTile(
                           icon: Icons.more_horiz_rounded,
                           label: '更多动作',
@@ -1342,10 +1388,28 @@ Future<void> showVioletRemoteControlSheet(
                     ],
                   ],
                 ),
+                    ),
+                  ),
+                ),
               ),
             ),
           );
         },
+      );
+    },
+    transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+      final size = MediaQuery.of(ctx).size;
+      final origin = revealOrigin ?? Offset(size.width / 2, size.height / 2);
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return _RippleRevealTransition(
+        animation: curved,
+        origin: origin,
+        rippleColor: p.accent,
+        child: child,
       );
     },
   );
@@ -1356,6 +1420,118 @@ String _extractText(Widget widget, String fallback) {
     return widget.data!;
   }
   return fallback;
+}
+
+/// 水波纹圆形扩散展开动效：以点击按钮的坐标为圆心向外涟漪展开，关闭时反向收拢。
+class _RippleRevealTransition extends StatelessWidget {
+  const _RippleRevealTransition({
+    required this.animation,
+    required this.origin,
+    required this.rippleColor,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Offset origin;
+  final Color rippleColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, cachedChild) {
+        final t = animation.value.clamp(0.0, 1.0).toDouble();
+        final size = MediaQuery.of(context).size;
+        final dx = math.max(origin.dx, size.width - origin.dx);
+        final dy = math.max(origin.dy, size.height - origin.dy);
+        final maxRadius = math.sqrt(dx * dx + dy * dy);
+        final radius = maxRadius * t;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipPath(
+              clipper: _CircleRevealClipper(origin: origin, radius: radius),
+              child: Opacity(
+                opacity: (t * 1.4).clamp(0.0, 1.0).toDouble(),
+                child: cachedChild,
+              ),
+            ),
+            if (t > 0.01 && t < 0.99)
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: _WaterRippleRingPainter(
+                    origin: origin,
+                    radius: radius,
+                    progress: t,
+                    color: rippleColor,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _CircleRevealClipper extends CustomClipper<Path> {
+  const _CircleRevealClipper({required this.origin, required this.radius});
+
+  final Offset origin;
+  final double radius;
+
+  @override
+  Path getClip(Size size) {
+    return Path()
+      ..addOval(Rect.fromCircle(center: origin, radius: radius));
+  }
+
+  @override
+  bool shouldReclip(covariant _CircleRevealClipper oldClipper) {
+    return oldClipper.origin != origin || oldClipper.radius != radius;
+  }
+}
+
+class _WaterRippleRingPainter extends CustomPainter {
+  const _WaterRippleRingPainter({
+    required this.origin,
+    required this.radius,
+    required this.progress,
+    required this.color,
+  });
+
+  final Offset origin;
+  final double radius;
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fade = (1.0 - progress).clamp(0.0, 1.0).toDouble();
+    final outerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0 * fade + 0.8
+      ..color = color.withOpacity(0.55 * fade);
+    canvas.drawCircle(origin, radius, outerPaint);
+
+    if (radius > 28) {
+      final innerPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6 * fade
+        ..color = Colors.white.withOpacity(0.32 * fade);
+      canvas.drawCircle(origin, radius - 22, innerPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaterRippleRingPainter oldDelegate) {
+    return oldDelegate.radius != radius ||
+        oldDelegate.progress != progress ||
+        oldDelegate.origin != origin;
+  }
 }
 
 class _SheetSectionTitle extends StatelessWidget {
@@ -1409,13 +1585,17 @@ class _ChoiceSegment extends StatelessWidget {
           children: [
             Icon(icon,
                 size: 16, color: selected ? Colors.white : palette.textMuted),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : palette.textMuted,
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? Colors.white : palette.textMuted,
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
           ],
@@ -1469,6 +1649,7 @@ class _ChoicePill extends StatelessWidget {
 
 class _ToolTile extends StatelessWidget {
   const _ToolTile({
+    super.key,
     required this.icon,
     required this.label,
     required this.palette,

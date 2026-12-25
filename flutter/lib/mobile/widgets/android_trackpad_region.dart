@@ -139,8 +139,10 @@ class AndroidTrackpadRegion extends StatefulWidget {
     required this.child,
     this.moveSlop = 10,
     this.scrollSlop = 12,
-    this.pinchSlop = 22,
-    this.pinchDominanceRatio = 1.15,
+    this.pinchSlop = 26,
+    this.pinchDominanceRatio = 1.35,
+    this.pinchMinFingerMove = 8,
+    this.pinchMaxCosAngle = -0.35,
     this.dragHoldDelay = const Duration(milliseconds: 180),
     this.doubleTapTimeout = const Duration(milliseconds: 300),
     this.doubleTapSlop = 36,
@@ -166,6 +168,8 @@ class AndroidTrackpadRegion extends StatefulWidget {
   final double scrollSlop;
   final double pinchSlop;
   final double pinchDominanceRatio;
+  final double pinchMinFingerMove;
+  final double pinchMaxCosAngle;
   final Duration dragHoldDelay;
   final Duration doubleTapTimeout;
   final double doubleTapSlop;
@@ -537,32 +541,46 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
           (_twoFingerStartPositions[ids[0]] ?? _positions[ids[0]]!);
       final d2 = _positions[ids[1]]! -
           (_twoFingerStartPositions[ids[1]] ?? _positions[ids[1]]!);
-      final bothMoved = d1.distance >= 4 && d2.distance >= 4;
-      final dot = d1.dx * d2.dx + d1.dy * d2.dy;
+      final m1 = d1.distance;
+      final m2 = d2.distance;
+      final bothMoved =
+          m1 >= widget.pinchMinFingerMove && m2 >= widget.pinchMinFingerMove;
 
-      // 单指刚先上报事件时先等待第二指到位，避免双指同向横滑被误判为捏合
-      if (!bothMoved && totalSpanDelta < widget.pinchSlop * 2) {
-        return;
-      }
+      if (bothMoved) {
+        final cosAngle = (d1.dx * d2.dx + d1.dy * d2.dy) / (m1 * m2);
+        // 只有两指都明显移动、运动夹角真正相反（cos <= -0.35，约 >= 110°）且间距变化占主导才判为捏合；
+        // 食指+中指斜向并行上下滑时即使指尖存在倾角或微张合，也优先走双指滚轮。
+        final isPinchIntent = _twoFingerStartSpan > 1 &&
+            cosAngle <= widget.pinchMaxCosAngle &&
+            totalSpanDelta >= widget.pinchSlop &&
+            totalSpanDelta >
+                totalCentroid.distance * widget.pinchDominanceRatio;
 
-      final isPinchIntent = (!bothMoved && totalSpanDelta >= widget.pinchSlop * 2) ||
-          (bothMoved &&
-              dot <= 0 &&
-              totalSpanDelta >= widget.pinchSlop &&
-              totalSpanDelta >
-                  totalCentroid.distance * widget.pinchDominanceRatio);
-
-      if (isPinchIntent && _twoFingerStartSpan > 1) {
-        _twoFingerMode = _TwoFingerMode.pinching;
-        _twoFingerTapCandidate = false;
-        _scrollVelocity = Offset.zero;
-        final factor = (span / _twoFingerStartSpan).clamp(0.5, 2.0).toDouble();
-        if ((factor - 1.0).abs() > 0.001) {
-          _enqueue(() => widget.sink.zoomBy(factor, centroid));
+        if (isPinchIntent) {
+          _twoFingerMode = _TwoFingerMode.pinching;
+          _twoFingerTapCandidate = false;
+          _scrollVelocity = Offset.zero;
+          final factor =
+              (span / _twoFingerStartSpan).clamp(0.5, 2.0).toDouble();
+          if ((factor - 1.0).abs() > 0.001) {
+            _enqueue(() => widget.sink.zoomBy(factor, centroid));
+          }
+          if (totalCentroid != Offset.zero) {
+            _enqueue(() => widget.sink.panBy(totalCentroid));
+          }
+          return;
         }
-        if (totalCentroid != Offset.zero) {
-          _enqueue(() => widget.sink.panBy(totalCentroid));
+
+        // 两指明显同向移动（即使食指中指带倾角）直接进入双指滚动
+        if (cosAngle >= 0.2 && totalCentroid.distance >= widget.scrollSlop) {
+          _twoFingerMode = _TwoFingerMode.scrolling;
+          _twoFingerTapCandidate = false;
+          _updateScrollVelocity(totalCentroid, elapsed);
+          _applyScroll(totalCentroid);
+          return;
         }
+      } else if (totalCentroid.distance < widget.scrollSlop * 1.35) {
+        // 单指刚先上报事件时先短暂等待另一指到位，防止误触发捏合
         return;
       }
 

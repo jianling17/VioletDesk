@@ -109,4 +109,70 @@ void main() {
     expect(closeCount, 1);
     expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isFalse);
   });
+
+  testWidgets('triple-bar handle can be long-pressed and dragged vertically',
+      (tester) async {
+    CapsuleSidebarEdge? movedEdge;
+    double? movedFraction;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 800,
+            height: 400,
+            child: CapsuleSidebarLayer(
+              visible: true,
+              rightYFraction: 0.5,
+              onPositionChanged: (edge, yFraction) {
+                movedEdge = edge;
+                movedFraction = yFraction;
+              },
+              leftActions: [
+                CapsuleSidebarAction(
+                  icon: Icons.help_outline,
+                  label: '手势',
+                  onPressed: () {},
+                ),
+              ],
+              rightActions: [
+                CapsuleSidebarAction(
+                  icon: Icons.close,
+                  label: '断开',
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('capsule-sidebar-left-triple-bars')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('capsule-sidebar-right-triple-bars')),
+      findsOneWidget,
+    );
+
+    final handleFinder =
+        find.byKey(const ValueKey('capsule-sidebar-right-handle'));
+    final beforeCenter = tester.getCenter(handleFinder);
+
+    final gesture = await tester.startGesture(beforeCenter);
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveBy(const Offset(0, -100));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    final afterCenter = tester.getCenter(handleFinder);
+    expect(afterCenter.dy, lessThan(beforeCenter.dy - 60));
+    expect(movedEdge, CapsuleSidebarEdge.right);
+    expect(movedFraction, isNotNull);
+    expect(movedFraction!, lessThan(0.3));
+    expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
+  });
 }
