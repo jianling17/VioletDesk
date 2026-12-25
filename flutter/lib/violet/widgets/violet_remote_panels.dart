@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
+import 'package:flutter_hbb/common/shared_state.dart';
+import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
@@ -10,7 +12,10 @@ import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
+import 'package:flutter_hbb/violet/widgets/violet_connection_hud.dart';
 import 'package:flutter_hbb/violet/widgets/violet_floating_mouse_buttons.dart';
+import 'package:flutter_hbb/violet/widgets/violet_key_mapping_layer.dart';
+import 'package:get/get.dart';
 
 /// 供单元测试与真实 FFI 共用的远控组合键发送回调
 typedef VioletSendKeyCallback = Future<void> Function({
@@ -738,13 +743,35 @@ Future<void> showVioletRemoteControlSheet(
   ValueChanged<bool>? onToggleShowMouseButtons,
   VoidCallback? onEditMouseButtons,
   VoidCallback? onResetMouseButtons,
+  bool showConnectionHud = true,
+  ValueChanged<bool>? onToggleConnectionHud,
+  bool keyMappingEnabled = false,
+  VioletKeyMappingConfig? keyMappingConfig,
+  ValueChanged<bool>? onToggleKeyMapping,
+  ValueChanged<String>? onSelectKeyMappingProfile,
+  VoidCallback? onEditKeyMapping,
+  VoidCallback? onOpenKeyMappingJson,
+  VoidCallback? onOpenFileTransfer,
+  VoidCallback? onSendClipboardText,
+  VoidCallback? onOpenMoreActions,
   List<String> lockedModifierLabels = const [],
   VoidCallback? onReleaseAllKeys,
 }) async {
   final viewStyleRadios = await toolbarViewStyle(context, peerId, ffi);
   final imageQualityRadios = await toolbarImageQuality(context, peerId, ffi);
   final codecRadios = await toolbarCodec(context, peerId, ffi);
-  final displayToggles = await toolbarDisplayToggle(context, peerId, ffi);
+  final rawDisplayToggles = await toolbarDisplayToggle(context, peerId, ffi);
+  final viewModeLabel = translate('View Mode');
+  final displayToggles = rawDisplayToggles.where((toggle) {
+    if (toggle.actionId == kShortcutActionToggleMute ||
+        toggle.actionId == kShortcutActionToggleQualityMonitor) {
+      return false;
+    }
+    if (_extractText(toggle.child, '') == viewModeLabel) {
+      return false;
+    }
+    return true;
+  }).toList(growable: false);
 
   if (!context.mounted) return;
 
@@ -771,6 +798,9 @@ Future<void> showVioletRemoteControlSheet(
       bind.mainGetLocalOption(key: kKeyVioletTouchMultiTouch) != 'N';
   var showVirtualMouse = ffi.ffiModel.virtualMouseMode.showVirtualMouse;
   var currentShowMouseButtons = showMouseButtons;
+  var currentShowConnectionHud = showConnectionHud;
+  var currentKeyMappingEnabled = keyMappingEnabled;
+  var currentKeyMappingProfileId = keyMappingConfig?.activeProfileId ?? 'office';
   var currentOrientationMode = orientationMode;
   var canvasLocked = ffi.canvasModel.locked;
   var audioMuted = bind.sessionGetToggleOptionSync(
@@ -915,7 +945,11 @@ Future<void> showVioletRemoteControlSheet(
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
+                    VioletConnectionStatusPill(
+                      snapshot: VioletConnectionSnapshot.fromFfi(peerId, ffi),
+                    ),
+                    const SizedBox(height: 10),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
@@ -985,6 +1019,26 @@ Future<void> showVioletRemoteControlSheet(
                               setSheetState(() {});
                             },
                           ),
+                          if (onToggleConnectionHud != null) ...[
+                            const SizedBox(width: 7),
+                            _QuickSquareAction(
+                              key: const ValueKey('violet-toggle-connection-hud'),
+                              icon: Icons.speed_rounded,
+                              label: '状态浮标',
+                              active: currentShowConnectionHud,
+                              palette: p,
+                              onTap: () async {
+                                final next = !currentShowConnectionHud;
+                                setSheetState(
+                                    () => currentShowConnectionHud = next);
+                                await bind.mainSetLocalOption(
+                                  key: kKeyVioletShowConnectionHud,
+                                  value: next ? 'Y' : 'N',
+                                );
+                                onToggleConnectionHud(next);
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1331,6 +1385,125 @@ Future<void> showVioletRemoteControlSheet(
                         ),
                       ),
                     ],
+                    if (onToggleKeyMapping != null &&
+                        !ffi.ffiModel.viewOnly &&
+                        ffi.ffiModel.keyboard) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: p.borderSubtle),
+                        ),
+                        child: Column(
+                          children: [
+                            _DrawerSwitchRow(
+                              key: const ValueKey('violet-toggle-key-mapping'),
+                              title: '悬浮快捷键',
+                              subtitle: '与双侧边栏共存 · 可自定义办公/终端热键',
+                              value: currentKeyMappingEnabled,
+                              palette: p,
+                              onChanged: (next) async {
+                                setSheetState(
+                                    () => currentKeyMappingEnabled = next);
+                                await bind.mainSetLocalOption(
+                                  key: kKeyVioletKeyMappingEnabled,
+                                  value: next ? 'Y' : 'N',
+                                );
+                                onToggleKeyMapping(next);
+                              },
+                            ),
+                            if (currentKeyMappingEnabled &&
+                                keyMappingConfig != null) ...[
+                              Divider(height: 1, color: p.borderSubtle),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final preset
+                                        in keyMappingConfig.profiles)
+                                      _ChoicePill(
+                                        label: preset.name,
+                                        selected: preset.id ==
+                                            currentKeyMappingProfileId,
+                                        palette: p,
+                                        onTap: () {
+                                          setSheetState(() =>
+                                              currentKeyMappingProfileId =
+                                                  preset.id);
+                                          onSelectKeyMappingProfile
+                                              ?.call(preset.id);
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                                child: Row(
+                                  children: [
+                                    if (onEditKeyMapping != null)
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          key: const ValueKey(
+                                              'violet-keymap-drawer-edit'),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 6),
+                                            minimumSize: const Size(0, 32),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            textStyle:
+                                                const TextStyle(fontSize: 11.5),
+                                          ),
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            onEditKeyMapping();
+                                          },
+                                          icon: const Icon(Icons.edit_rounded,
+                                              size: 14),
+                                          label: const Text('编辑布局'),
+                                        ),
+                                      ),
+                                    if (onEditKeyMapping != null &&
+                                        onOpenKeyMappingJson != null)
+                                      const SizedBox(width: 8),
+                                    if (onOpenKeyMappingJson != null)
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          key: const ValueKey(
+                                              'violet-keymap-drawer-json'),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 6),
+                                            minimumSize: const Size(0, 32),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            textStyle:
+                                                const TextStyle(fontSize: 11.5),
+                                          ),
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            onOpenKeyMappingJson();
+                                          },
+                                          icon: const Icon(
+                                              Icons.data_object_rounded,
+                                              size: 14),
+                                          label: const Text('导入导出'),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
@@ -1380,6 +1553,28 @@ Future<void> showVioletRemoteControlSheet(
                             onToggleShortcutBar();
                           },
                         ),
+                        if (onOpenFileTransfer != null)
+                          _ToolTile(
+                            key: const ValueKey('violet-panel-file-transfer'),
+                            icon: Icons.folder_copy_outlined,
+                            label: '文件传输',
+                            palette: p,
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              onOpenFileTransfer();
+                            },
+                          ),
+                        if (onSendClipboardText != null)
+                          _ToolTile(
+                            key: const ValueKey('violet-panel-send-clipboard'),
+                            icon: Icons.content_paste_go_rounded,
+                            label: '发剪贴板',
+                            palette: p,
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              onSendClipboardText();
+                            },
+                          ),
                         _ToolTile(
                           icon: Icons.view_carousel_outlined,
                           label: '任务视图',
@@ -1439,12 +1634,17 @@ Future<void> showVioletRemoteControlSheet(
                             },
                           ),
                         _ToolTile(
+                          key: const ValueKey('violet-panel-more-actions'),
                           icon: Icons.more_horiz_rounded,
                           label: '更多动作',
                           palette: p,
                           onTap: () {
                             Navigator.of(ctx).pop();
-                            onOpenLegacyActions();
+                            if (onOpenMoreActions != null) {
+                              onOpenMoreActions();
+                            } else {
+                              onOpenLegacyActions();
+                            }
                           },
                         ),
                       ],
@@ -1584,8 +1784,205 @@ String _extractText(Widget widget, String fallback) {
   return fallback;
 }
 
+/// Violet 风格的会话更多动作表，取代原版白底 PopupMenu，剔除聊天与语音通话等冗余项
+Future<void> showVioletMoreActionsSheet(
+  BuildContext context, {
+  required String peerId,
+  required FFI ffi,
+  VoidCallback? onOpenFileTransfer,
+  VoidCallback? onSendClipboardText,
+}) async {
+  final p = VioletTheme.palette(context);
+  final ffiModel = ffi.ffiModel;
+  final pi = ffiModel.pi;
+  final perms = ffiModel.permissions;
+  final sessionId = ffi.sessionId;
+  final isDefaultConn = ffi.connType == ConnType.defaultConn;
+  final privacyState = PrivacyModeState.find(peerId);
+  final privacyMenus = toolbarPrivacyMode(privacyState, context, peerId, ffi);
+
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: p.surface,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: p.textMuted.withOpacity(0.35),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                '更多远控动作',
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (pi.version.isNotEmpty)
+              ListTile(
+                leading: Icon(Icons.refresh_rounded, color: p.accent),
+                title: Text('刷新远端画面', style: TextStyle(color: p.textPrimary)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  sessionRefreshVideo(sessionId, pi);
+                },
+              ),
+            if (onOpenFileTransfer != null)
+              ListTile(
+                leading: Icon(Icons.folder_copy_outlined, color: p.accent),
+                title: Text('文件传输', style: TextStyle(color: p.textPrimary)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onOpenFileTransfer();
+                },
+              ),
+            if (onSendClipboardText != null)
+              ListTile(
+                leading: Icon(Icons.content_paste_go_rounded, color: p.accent),
+                title:
+                    Text('将手机剪贴板输入远端', style: TextStyle(color: p.textPrimary)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onSendClipboardText();
+                },
+              ),
+            if (bind.mainGetLocalOption(key: kOptionHideRecordingButton) !=
+                    'Y' &&
+                (ffi.recordingModel.start || perms['recording'] != false))
+              ListTile(
+                leading: Icon(
+                  ffi.recordingModel.start
+                      ? Icons.stop_circle_outlined
+                      : Icons.videocam_outlined,
+                  color: ffi.recordingModel.start ? p.statusOffline : p.accent,
+                ),
+                title: Text(
+                  ffi.recordingModel.start ? '停止会话录屏' : '开始会话录屏',
+                  style: TextStyle(color: p.textPrimary),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  ffi.recordingModel.toggle();
+                },
+              ),
+            for (final pm in privacyMenus)
+              ListTile(
+                leading: Icon(
+                  pm.value
+                      ? Icons.visibility_off_rounded
+                      : Icons.shield_outlined,
+                  color: pm.value ? p.accent : p.textMuted,
+                ),
+                title: DefaultTextStyle(
+                  style: TextStyle(color: p.textPrimary, fontSize: 14.5),
+                  child: pm.child,
+                ),
+                trailing: Icon(
+                  pm.value
+                      ? Icons.check_circle_rounded
+                      : Icons.circle_outlined,
+                  size: 19,
+                  color: pm.value ? p.accent : p.textMuted,
+                ),
+                onTap: pm.onChanged == null
+                    ? null
+                    : () {
+                        Navigator.of(ctx).pop();
+                        pm.onChanged!(!pm.value);
+                      },
+              ),
+            if (isDefaultConn &&
+                ffiModel.keyboard &&
+                perms['block_input'] != false &&
+                pi.platform == kPeerPlatformWindows)
+              Obx(() {
+                final blockInput = BlockInputState.find(peerId);
+                return ListTile(
+                  leading: Icon(
+                    blockInput.value
+                        ? Icons.lock_open_rounded
+                        : Icons.do_not_touch_outlined,
+                    color: p.accent,
+                  ),
+                  title: Text(
+                    blockInput.value ? '恢复远端键鼠输入' : '锁定远端键鼠输入',
+                    style: TextStyle(color: p.textPrimary),
+                  ),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    bind.sessionToggleOption(
+                      sessionId: sessionId,
+                      value: '${blockInput.value ? 'un' : ''}block-input',
+                    );
+                    blockInput.value = !blockInput.value;
+                  },
+                );
+              }),
+            if (isDefaultConn &&
+                perms['keyboard'] != false &&
+                ffi.elevationModel.showRequestMenu)
+              ListTile(
+                leading: Icon(Icons.admin_panel_settings_outlined,
+                    color: p.accent),
+                title: Text('请求管理员权限', style: TextStyle(color: p.textPrimary)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  showRequestElevationDialog(sessionId, ffi.dialogManager);
+                },
+              ),
+            if (isDefaultConn &&
+                perms['restart'] != false &&
+                (pi.platform == kPeerPlatformLinux ||
+                    pi.platform == kPeerPlatformWindows ||
+                    pi.platform == kPeerPlatformMacOS))
+              ListTile(
+                leading:
+                    Icon(Icons.restart_alt_rounded, color: p.statusWarning),
+                title: Text('重启远端设备', style: TextStyle(color: p.textPrimary)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  showRestartRemoteDevice(
+                      pi, peerId, sessionId, ffi.dialogManager);
+                },
+              ),
+            ListTile(
+              leading: Icon(Icons.fingerprint_rounded, color: p.textMuted),
+              title: Text('复制安全指纹', style: TextStyle(color: p.textPrimary)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                onCopyFingerprint(FingerprintState.find(peerId).value);
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _QuickSquareAction extends StatelessWidget {
   const _QuickSquareAction({
+    super.key,
     required this.icon,
     required this.label,
     required this.palette,

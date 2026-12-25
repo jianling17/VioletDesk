@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -13,6 +14,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/violet/pages/violet_devices_page.dart';
 import 'package:flutter_hbb/violet/pages/violet_relay_diagnostics_page.dart';
 import 'package:flutter_hbb/violet/pages/violet_settings_page.dart';
+import 'package:flutter_hbb/violet/services/violet_device_routes.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:get/get.dart';
 
@@ -41,12 +43,14 @@ class VioletDeviceEntry {
 abstract class VioletHomeDataSource extends ChangeNotifier {
   List<VioletDeviceEntry> get recentDevices;
   List<VioletDeviceEntry> get lanDevices => const [];
+  Map<String, VioletDeviceRouteProfile> get deviceRoutes => const {};
   bool get isScanningLan => false;
   bool get showSettingsScanAction;
 
   Future<void> initialize();
   Future<String> loadLastRemoteId();
   Future<void> scanLan() async {}
+  Future<void> saveDeviceRoute(VioletDeviceRouteProfile profile) async {}
   Future<void> connectTo(BuildContext context, String rawId);
   Widget buildSettingsPage();
   void openDevicesPage(BuildContext context);
@@ -60,6 +64,7 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   bool _isScanningLan = false;
   bool _initialized = false;
   bool _disposed = false;
+  Map<String, VioletDeviceRouteProfile> _routes = const {};
 
   void _safeNotify() {
     if (!_disposed) notifyListeners();
@@ -73,18 +78,26 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   }
 
   @override
+  Map<String, VioletDeviceRouteProfile> get deviceRoutes => _routes;
+
+  @override
   List<VioletDeviceEntry> get recentDevices {
     final peers = gFFI.recentPeersModel.peers;
     return peers
         .take(12)
         .map(
-          (Peer p) => VioletDeviceEntry(
-            id: p.id,
-            alias: p.alias,
-            hostname: p.hostname,
-            platform: p.platform,
-            online: p.online,
-          ),
+          (Peer p) {
+            final route = _routes[VioletDeviceRouteStore.normalizeKey(p.id)];
+            final mergedAlias =
+                (route != null && route.alias.isNotEmpty) ? route.alias : p.alias;
+            return VioletDeviceEntry(
+              id: p.id,
+              alias: mergedAlias,
+              hostname: p.hostname,
+              platform: p.platform,
+              online: p.online,
+            );
+          },
         )
         .toList(growable: false);
   }
@@ -116,11 +129,19 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
+    _routes = VioletDeviceRouteStore.loadAll();
     gFFI.recentPeersModel.addListener(_safeNotify);
     gFFI.lanPeersModel.addListener(_safeNotify);
     await bind.mainLoadRecentPeers();
     await bind.mainLoadLanPeers();
     unawaited(scanLan());
+  }
+
+  @override
+  Future<void> saveDeviceRoute(VioletDeviceRouteProfile profile) async {
+    await VioletDeviceRouteStore.upsert(profile);
+    _routes = VioletDeviceRouteStore.loadAll();
+    _safeNotify();
   }
 
   @override
@@ -170,7 +191,21 @@ class FfiVioletHomeDataSource extends VioletHomeDataSource {
       showVioletToast(context, '请输入远程 ID 或 IP', isError: true);
       return;
     }
-    await connect(context, cleaned);
+    final profile = _routes[cleaned] ?? VioletDeviceRouteStore.find(cleaned);
+    final resolution = await VioletSmartConnector.resolve(
+      peerId: cleaned,
+      profile: profile,
+      discoveredLanIds: lanDevices.map((e) => e.id),
+    );
+    if (!context.mounted) return;
+    if (profile != null && profile.hasLanBinding && profile.preferLanWhenReachable) {
+      showVioletToast(
+        context,
+        resolution.reason,
+        icon: resolution.viaLan ? Icons.lan_rounded : Icons.cloud_queue_rounded,
+      );
+    }
+    await connect(context, resolution.target);
   }
 
   @override
@@ -282,7 +317,8 @@ class _VioletAndroidRootState extends State<VioletAndroidRoot> {
     }
 
     return VioletHomePage(
-      onSwitchToLegacyUi: () => setState(() => _useLegacyUi = true),
+      onSwitchToLegacyUi:
+          kDebugMode ? () => setState(() => _useLegacyUi = true) : null,
     );
   }
 }
@@ -597,9 +633,33 @@ class _VioletHomePageState extends State<VioletHomePage> {
     );
   }
 
+  Future<void> _editLastDeviceRoute(VioletDeviceEntry device) async {
+    final key = VioletDeviceRouteStore.normalizeKey(device.id);
+    final existing = _dataSource.deviceRoutes[key];
+    final updated = await showVioletDeviceRouteDialog(
+      context,
+      peerId: formatID(device.id),
+      initial: existing,
+      suggestedAlias: device.alias.isNotEmpty ? device.alias : device.hostname,
+    );
+    if (!mounted || updated == null) return;
+    await _dataSource.saveDeviceRoute(updated);
+    if (mounted) {
+      showVioletToast(
+        context,
+        updated.hasLanBinding ? '已保存同网直连绑定' : '已更新设备备注',
+      );
+    }
+  }
+
   Widget _buildLastDeviceCard(VioletPalette p, VioletDeviceEntry device) {
     final formattedId = formatID(device.id);
-    final showSubId = device.displayLabel != formattedId;
+    final route =
+        _dataSource.deviceRoutes[VioletDeviceRouteStore.normalizeKey(device.id)];
+    final effectiveLabel = (route != null && route.alias.isNotEmpty)
+        ? route.alias
+        : device.displayLabel;
+    final showSubId = effectiveLabel != formattedId;
     final platformLower = device.platform.toLowerCase();
     final deviceIcon = platformLower.contains('mac')
         ? Icons.laptop_mac_rounded
@@ -652,6 +712,31 @@ class _VioletHomePageState extends State<VioletHomePage> {
                   ],
                 ),
               ),
+              if (route != null &&
+                  route.hasLanBinding &&
+                  route.preferLanWhenReachable) ...[
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: p.statusOnline.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '同网优先',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.statusOnline,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const Spacer(),
               Container(
                 width: 7,
@@ -672,6 +757,24 @@ class _VioletHomePageState extends State<VioletHomePage> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (!VioletSmartConnector.looksLikeDirectAddress(device.id)) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  key: const ValueKey('violet-home-last-route-edit'),
+                  onTap: () => _editLastDeviceRoute(device),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.alt_route_rounded,
+                      size: 16,
+                      color: route?.hasLanBinding == true
+                          ? p.statusOnline
+                          : p.textMuted,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -692,7 +795,7 @@ class _VioletHomePageState extends State<VioletHomePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      device.displayLabel,
+                      effectiveLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -701,10 +804,14 @@ class _VioletHomePageState extends State<VioletHomePage> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (showSubId) ...[
+                    if (showSubId || route?.hasLanBinding == true) ...[
                       const SizedBox(height: 2),
                       Text(
-                        formattedId,
+                        route?.hasLanBinding == true
+                            ? '$formattedId · ${route!.lanAddress}'
+                            : formattedId,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: p.textMuted,
                           fontSize: 12.5,

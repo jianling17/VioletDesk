@@ -1,192 +1,93 @@
+# VioletDesk
+
 > [!IMPORTANT]
 > **VioletDesk（基于 RustDesk 1.5.5 的修改版本 / Modified Derivative of RustDesk 1.5.5）**
 >
-> - 本项目基于上游 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk) 修改而来，继续按 **GNU AGPL-3.0**（见根目录 [LICENCE](LICENCE)）开源发布，**与 RustDesk 官方无隶属或背书关系**。
-> - **源码仓库**：<https://github.com/jianling17/VioletDesk>
-> - **最近修改日期**：2026-12-25（主要变更：独立 Android 包名 `top.v1olet.violetdesk`、移动端纯主控与离线私有中继定向改造、自定义双侧胶囊边栏与右侧直达控制抽屉、双指同向滚动/反向缩放与物理方向悬浮鼠键板、中继体检与 Docker Compose 模板页；详见 [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)）。
+> - 本项目基于上游 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk) 开源仓库修改而来，保留上游作者版权与提交历史，继续按 **GNU AGPL-3.0**（见根目录 [LICENCE](LICENCE)）开源发布，**与 RustDesk 官方无隶属、合作或背书关系**。
+> - **源码仓库**：<https://github.com/jianling17/VioletDesk> · **主页**：<https://v1olet.top>
+> - **最近修改日期**：2026-12-25（详见 [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)）
 > - 本软件按“原样（AS IS）”提供，不附带任何明示或默示担保。
->
-> 以下保留上游 RustDesk 文档作为底层架构与构建参考。
 
-<p align="center">
-  <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
-  <a href="#raw-steps-to-build">Build</a> •
-  <a href="#how-to-build-with-docker">Docker</a> •
-  <a href="#file-structure">Structure</a> •
-  <a href="#screenshots">Screenshots</a><br>
-  [<a href="docs/README-UA.md">Українська</a>] | [<a href="docs/README-CS.md">česky</a>] | [<a href="docs/README-ZH.md">中文</a>] | [<a href="docs/README-HU.md">Magyar</a>] | [<a href="docs/README-ES.md">Español</a>] | [<a href="docs/README-FA.md">فارسی</a>] | [<a href="docs/README-FR.md">Français</a>] | [<a href="docs/README-DE.md">Deutsch</a>] | [<a href="docs/README-PL.md">Polski</a>] | [<a href="docs/README-ID.md">Indonesian</a>] | [<a href="docs/README-FI.md">Suomi</a>] | [<a href="docs/README-ML.md">മലയാളം</a>] | [<a href="docs/README-JP.md">日本語</a>] | [<a href="docs/README-NL.md">Nederlands</a>] | [<a href="docs/README-IT.md">Italiano</a>] | [<a href="docs/README-RU.md">Русский</a>] | [<a href="docs/README-PTPT.md">Português (Portugal)</a>] | [<a href="docs/README-PTBR.md">Português (Brasil)</a>] | [<a href="docs/README-EO.md">Esperanto</a>] | [<a href="docs/README-KR.md">한국어</a>] | [<a href="docs/README-AR.md">العربي</a>] | [<a href="docs/README-VN.md">Tiếng Việt</a>] | [<a href="docs/README-DA.md">Dansk</a>] | [<a href="docs/README-GR.md">Ελληνικά</a>] | [<a href="docs/README-TR.md">Türkçe</a>] | [<a href="docs/README-NO.md">Norsk</a>] | [<a href="docs/README-RO.md">Română</a>] | [<a href="docs/README-KA.md">ქართული</a>]<br>
-  <b>We need your help to translate this README, <a href="https://github.com/rustdesk/rustdesk/tree/master/src/lang">RustDesk UI</a> and <a href="https://github.com/rustdesk/doc.rustdesk.com">RustDesk Doc</a> to your native language</b>
-</p>
+**VioletDesk** 是一款面向日常办公与跨网远程协作的开源远程桌面客户端（当前重点打磨 Android 纯主控端 + 自建私有中继体验）。核心目标：**在家局域网直连低延迟，出门同一套软件自动无缝切换自建私有中继，手机纯触控也能顺手办公**。
 
-> [!Caution]
-> **Misuse Disclaimer:** <br>
-> The developers of RustDesk do not condone or support any unethical or illegal use of this software. Misuse, such as unauthorized access, control or invasion of privacy, is strictly against our guidelines. The authors are not responsible for any misuse of the application.
+---
 
+## 核心特性（Android v0.1）
 
-Chat with us: [Discord](https://discord.gg/nDceKgxnkV) | [Twitter](https://twitter.com/rustdesk) | [Reddit](https://www.reddit.com/r/rustdesk) | [YouTube](https://www.youtube.com/@rustdesk)
+### 1. 同网直连 + 私有中继无缝一体
+- **单设备智能路由绑定**：可为同一台电脑绑定「远程 ID + 局域网直连 IP + 备注名」。连接时自动在 450 ms 内轻量探测局域网端口（默认 TCP `21118`），在家直连、出门自动回退远程 ID 走自建私有中继。
+- **零门槛局域网发现**：首页直出「上次连接」一键重连、「同网直连」自动 UDP 广播扫描及手动 IP 直连入口。
+- **私有中继全套工具**：内置暗紫风格「私有中继服务器配置」弹窗（兼容 `hbbs`/`hbbr` 配置串剪贴板一键导入导出、扫码导入）、**端口体检**（TCP 21115–21117 / UDP 21116 / NAT 回环识别）与一键 **Docker Compose 部署模板**。
+- **实时连接质量浮标**：远控画面顶部与抽屉内实时展示 `直连 / 中继`、加密锁标识、RTT 延迟（ms）、FPS、编码器与码率，支持点击展开、拖动位置与开关隐藏。
 
-[![RustDesk Server Pro](https://img.shields.io/badge/RustDesk%20Server%20Pro-Advanced%20Features-blue)](https://rustdesk.com/pricing.html)
+### 2. 手机纯触控办公体验
+- **触屏直控 / 触摸板指针双模**：
+  - 触摸板指针默认固定线性速度（可选 S 型动态加速），支持 50%–250% 灵敏度微调、单指零延迟轻拍、180 ms 短按拖拽、三指按住拖移与三指左右轻扫切窗（`Alt + Tab`）。
+  - 触屏直控与触摸板统一支持**双指同向滑动自然滚轮 + 惯性**（自动避让系统三指截屏）、**双指反向张合缩放画面**、**锁定画布后强制双指滚动**。
+- **自定义双侧胶囊边栏 + 贴边控制抽屉**：
+  - 左右三条杠把手支持 200 ms 长按上下自由停靠，左右边栏可同时展开、支持在「侧边栏设置」自由分配按键。
+  - 右侧把手默认短按直达贴边窄抽屉（宽 248–296 dp，紧贴点击侧，不遮挡主画面），集成操控切换、文件传输、一键发送剪贴板、画质/比例/编解码切换与 Violet 风格「更多远控动作」。
+- **悬浮鼠键板**：触摸板模式下可选显示可自由拖拽的 `L / R / M` 鼠标键与**物理鼠标方向滚轮条**（带实时滑块跟随与回弹动画），支持双指按住拖移和横竖屏独立布局保存。
+- **自定义悬浮快捷键映射**：内置「日常办公」「终端与代码」「文档与演示」三套预设，与双侧边栏/悬浮鼠键共存，支持自由增删按键、长按拖拽、屏幕比例归一化 JSON 导入导出及离场/切后台自动释放防卡键。
+- **手机 / 平板自适应屏幕方向**：手机端进软件默认竖屏、进入远控默认横屏（支持横屏/竖屏/自动旋转切换）；平板端全程自适应。
 
-Yet another remote desktop solution, written in Rust. Works out of the box with no configuration required. You have full control of your data, with no concerns about security. You can use our rendezvous/relay server, [set up your own](https://rustdesk.com/server), or [write your own rendezvous/relay server](https://github.com/rustdesk/rustdesk-server-demo).
+### 3. 极简纯主控设计与离线定位
+- 独立 Android 包名 `top.v1olet.violetdesk`，可与原版 RustDesk 并存安装。
+- 彻底精简移动端用不到的账号登录、云端地址簿、被控端后台驻留、聊天与语音通话模块，并移除无障碍服务、悬浮窗被控与 `RECORD_AUDIO` 等多余权限。
 
-![image](https://user-images.githubusercontent.com/71636191/171661982-430285f0-2e12-4b1d-9957-4a58e375304d.png)
+---
 
-RustDesk welcomes contribution from everyone. See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for help getting started.
+## 路线图
 
-[**FAQ**](https://github.com/rustdesk/rustdesk/wiki/FAQ)
+- [x] **Slice 1**：独立包名、VioletDesk 全面 UI 接管、局域网扫描与修饰键安全释放
+- [x] **Slice 2**：私有中继配置与端口体检、Docker Compose 部署模板、同设备局域网/中继智能路由与连接状态浮标
+- [x] **Slice 3**：触屏/触摸板双指手势、贴边控制抽屉、物理方向悬浮鼠键板与自定义悬浮快捷键映射 MVP
+- [ ] **Slice 4（规划中）**：Windows 被控端按手机比例拉起虚拟屏、DPI 缩放保存/还原与异常断开防永久黑屏回滚
 
-[**BINARY DOWNLOAD**](https://github.com/rustdesk/rustdesk/releases)
+---
 
-[**NIGHTLY BUILD**](https://github.com/rustdesk/rustdesk/releases/tag/nightly)
+## 开发与增量构建说明
 
-[<img src="https://f-droid.org/badge/get-it-on.png"
-    alt="Get it on F-Droid"
-    height="80">](https://f-droid.org/en/packages/com.carriez.flutter_hbb)
-[<img src="https://flathub.org/api/badge?svg&locale=en"
-    alt="Get it on Flathub"
-    height="80">](https://flathub.org/apps/com.rustdesk.RustDesk)
+详细工具链与环境校验请参考：
+- [docs/violetdesk/ENVIRONMENT.md](docs/violetdesk/ENVIRONMENT.md)
+- [docs/violetdesk/BASELINE.md](docs/violetdesk/BASELINE.md)
+- [docs/violetdesk/TEST-PLAN.md](docs/violetdesk/TEST-PLAN.md)
+- [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)
 
-## Dependencies
+### Android 纯 Flutter 增量构建（复用已编译的 Rust `.so`）
 
-Desktop versions use Flutter or Sciter (deprecated) for GUI. This tutorial is for Sciter only, since it is easier and more friendly to start. Check out our [CI](https://github.com/rustdesk/rustdesk/blob/master/.github/workflows/flutter-build.yml) for building the Flutter version.
+当仅修改 `flutter/` 下的 Dart/UI 代码时，无需重跑 Rust Cargo 交叉编译，直接增量构建 `arm64-v8a` APK：
 
-Please download Sciter dynamic library yourself.
-
-[Windows](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.win/x64/sciter.dll) |
-[Linux](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so) |
-[macOS](https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.osx/libsciter.dylib)
-
-## Raw Steps to build
-
-- Prepare your Rust development env and C++ build env
-
-- Install [vcpkg](https://github.com/microsoft/vcpkg), and set `VCPKG_ROOT` env variable correctly
-
-  - Windows: vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static
-  - Linux/macOS: vcpkg install libvpx libyuv opus aom
-
-- run `cargo run`
-
-## [Build](https://rustdesk.com/docs/en/dev/build/)
-
-## How to Build on Linux
-
-### Ubuntu 18 (Debian 10)
-
-```sh
-sudo apt install -y zip g++ gcc git curl wget nasm yasm libgtk-3-dev clang libxcb-randr0-dev libxdo-dev \
-        libxfixes-dev libxcb-shape0-dev libxcb-xfixes0-dev libasound2-dev libpulse-dev cmake make \
-        libclang-dev ninja-build libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+```powershell
+cd flutter
+flutter analyze --no-fatal-infos
+flutter test test/violet_*.dart test/android_*_test.dart test/capsule_sidebar_test.dart
+flutter build apk --debug --target-platform android-arm64 --split-per-abi
 ```
 
-### openSUSE Tumbleweed
+---
 
-```sh
-sudo zypper install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libXfixes-devel cmake alsa-lib-devel gstreamer-devel gstreamer-plugins-base-devel xdotool-devel
-```
+<details>
+<summary>上游 RustDesk 1.5.5 架构与完整源码构建参考（Upstream Reference）</summary>
 
-### Fedora 28 (CentOS 8)
+### File Structure
 
-```sh
-sudo yum -y install gcc-c++ git curl wget nasm yasm gcc gtk3-devel clang libxcb-devel libxdo-devel libXfixes-devel pulseaudio-libs-devel cmake alsa-lib-devel gstreamer1-devel gstreamer1-plugins-base-devel
-```
+- **`libs/hbb_common`**: config, tcp/udp wrapper, and shared protocol utilities
+- **`libs/base`**: protobuf, file transfer fs helpers, keyboard and platform utilities
+- **`libs/scrap`**: screen capture and video codecs
+- **`libs/enigo`**: platform specific keyboard/mouse control
+- **`libs/clipboard`**: file copy and paste implementation for Windows, Linux, macOS
+- **`src/server`**: audio/clipboard/input/video services, and network connections
+- **`src/client.rs`**: start a peer connection
+- **`src/rendezvous_mediator.rs`**: communicate with `hbbs`/`hbbr` rendezvous/relay servers
+- **`src/platform`**: platform specific code
+- **`flutter`**: Flutter UI for desktop and mobile (VioletDesk customization lives mainly under `flutter/lib/violet/` and `flutter/lib/mobile/`)
 
-### Arch (Manjaro)
+### Raw Rust + vcpkg Build Steps
 
-```sh
-sudo pacman -Syu --needed unzip git cmake gcc curl wget yasm nasm zip make pkg-config clang gtk3 xdotool libxcb libxfixes alsa-lib pipewire
-```
+- Prepare Rust toolchain, C++ build tools, and [vcpkg](https://github.com/microsoft/vcpkg) (`VCPKG_ROOT`):
+  - Windows: `vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static`
+  - Linux/macOS: `vcpkg install libvpx libyuv opus aom`
+- Build with Flutter + Cargo following [upstream build docs](https://rustdesk.com/docs/en/dev/build/).
 
-### Install vcpkg
-
-```sh
-git clone https://github.com/microsoft/vcpkg
-cd vcpkg
-git checkout 2023.04.15
-cd ..
-vcpkg/bootstrap-vcpkg.sh
-export VCPKG_ROOT=$HOME/vcpkg
-vcpkg/vcpkg install libvpx libyuv opus aom
-```
-
-### Fix libvpx (For Fedora)
-
-```sh
-cd vcpkg/buildtrees/libvpx/src
-cd *
-./configure
-sed -i 's/CFLAGS+=-I/CFLAGS+=-fPIC -I/g' Makefile
-sed -i 's/CXXFLAGS+=-I/CXXFLAGS+=-fPIC -I/g' Makefile
-make
-cp libvpx.a $HOME/vcpkg/installed/x64-linux/lib/
-cd
-```
-
-### Build
-
-```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source $HOME/.cargo/env
-git clone --recurse-submodules https://github.com/rustdesk/rustdesk
-cd rustdesk
-mkdir -p target/debug
-wget https://raw.githubusercontent.com/c-smile/sciter-sdk/master/bin.lnx/x64/libsciter-gtk.so
-mv libsciter-gtk.so target/debug
-VCPKG_ROOT=$HOME/vcpkg cargo run
-```
-
-## How to build with Docker
-
-Begin by cloning the repository and building the Docker container:
-
-```sh
-git clone https://github.com/rustdesk/rustdesk
-cd rustdesk
-git submodule update --init --recursive
-docker build -t "rustdesk-builder" .
-```
-
-Then, each time you need to build the application, run the following command:
-
-```sh
-docker run --rm -it -v $PWD:/home/user/rustdesk -v rustdesk-git-cache:/home/user/.cargo/git -v rustdesk-registry-cache:/home/user/.cargo/registry -e PUID="$(id -u)" -e PGID="$(id -g)" rustdesk-builder
-```
-
-Note that the first build may take longer before dependencies are cached, subsequent builds will be faster. Additionally, if you need to specify different arguments to the build command, you may do so at the end of the command in the `<OPTIONAL-ARGS>` position. For instance, if you wanted to build an optimized release version, you would run the command above followed by `--release`. The resulting executable will be available in the target folder on your system, and can be run with:
-
-```sh
-target/debug/rustdesk
-```
-
-Or, if you're running a release executable:
-
-```sh
-target/release/rustdesk
-```
-
-Please ensure that you run these commands from the root of the RustDesk repository, or the application may not find the required resources. Also note that other cargo subcommands such as `install` or `run` are not currently supported via this method as they would install or run the program inside the container instead of the host.
-
-## File Structure
-
-- **[libs/hbb_common](https://github.com/rustdesk/hbb_common)**: config, tcp/udp wrapper, and some other utility functions shared with the server
-- **[libs/base](https://github.com/rustdesk/rustdesk/tree/master/libs/base)**: protobuf, fs functions for file transfer, keyboard and platform code used only by this app
-- **[libs/scrap](https://github.com/rustdesk/rustdesk/tree/master/libs/scrap)**: screen capture and video codecs
-- **[libs/enigo](https://github.com/rustdesk/rustdesk/tree/master/libs/enigo)**: platform specific keyboard/mouse control
-- **[libs/clipboard](https://github.com/rustdesk/rustdesk/tree/master/libs/clipboard)**: file copy and paste implementation for Windows, Linux, macOS.
-- **[src/ui](https://github.com/rustdesk/rustdesk/tree/master/src/ui)**: obsolete Sciter UI (deprecated)
-- **[src/server](https://github.com/rustdesk/rustdesk/tree/master/src/server)**: audio/clipboard/input/video services, and network connections
-- **[src/client.rs](https://github.com/rustdesk/rustdesk/tree/master/src/client.rs)**: start a peer connection
-- **[src/rendezvous_mediator.rs](https://github.com/rustdesk/rustdesk/tree/master/src/rendezvous_mediator.rs)**: Communicate with [rustdesk-server](https://github.com/rustdesk/rustdesk-server), wait for remote direct (TCP hole punching) or relayed connection
-- **[src/platform](https://github.com/rustdesk/rustdesk/tree/master/src/platform)**: platform specific code
-- **[flutter](https://github.com/rustdesk/rustdesk/tree/master/flutter)**: Flutter code for desktop and mobile
-
-## Screenshots
-
-![Connection Manager](https://github.com/rustdesk/rustdesk/assets/28412477/db82d4e7-c4bc-4823-8e6f-6af7eadf7651)
-
-![Connected to a Windows PC](https://github.com/rustdesk/rustdesk/assets/28412477/9baa91e9-3362-4d06-aa1a-7518edcbd7ea)
-
-![File Transfer](https://github.com/rustdesk/rustdesk/assets/28412477/39511ad3-aa9a-4f8c-8947-1cce286a46ad)
-
-![TCP Tunneling](https://github.com/rustdesk/rustdesk/assets/28412477/78e8708f-e87e-4570-8373-1360033ea6c5)
-
+</details>

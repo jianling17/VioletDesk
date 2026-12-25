@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -10,12 +11,12 @@ import 'package:flutter_hbb/mobile/pages/mobile_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/mobile/pages/scan_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
-import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
 import 'package:flutter_hbb/violet/pages/violet_relay_diagnostics_page.dart';
 import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
+import 'package:flutter_hbb/violet/widgets/violet_relay_config_dialog.dart';
 
 @immutable
 class VioletSelectOption {
@@ -311,11 +312,16 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
 
   @override
   void openServerConfig(BuildContext context) {
-    showServerSettings(gFFI.dialogManager, (callback) async {
-      _isUsingPublicServer = await bind.mainIsUsingPublicServer();
-      callback();
-      _safeNotify();
-    });
+    unawaited(
+      showVioletRelayConfigDialog(
+        context,
+        onSaved: () async {
+          _isUsingPublicServer = await bind.mainIsUsingPublicServer();
+          _safeNotify();
+        },
+        onOpenDiagnostics: () => openRelayDiagnostics(context),
+      ),
+    );
   }
 
   @override
@@ -741,8 +747,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
   Widget _buildProfileAndNodeHeader(VioletPalette p) {
     final showServer =
         !_ds.disableSettings && !_ds.hideNetwork && !_ds.hideServer;
-    final showProxy = !_ds.hideNetwork && !_ds.hideProxy;
-    if (!showServer && !showProxy) return const SizedBox.shrink();
+    if (!showServer) return const SizedBox.shrink();
 
     return Container(
       decoration: BoxDecoration(
@@ -752,94 +757,82 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
       ),
       child: Column(
         children: [
-          if (showServer)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _ds.isUsingPublicServer
-                          ? p.statusOnline
-                          : p.accentHover,
-                    ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _ds.isUsingPublicServer
+                        ? p.statusOnline
+                        : p.accentHover,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: InkWell(
-                      key: const ValueKey('violet-setting-server'),
-                      onTap: () => _ds.openServerConfig(context),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '中继节点',
-                              style: TextStyle(
-                                color: p.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('violet-setting-server'),
+                    onTap: () => _ds.openServerConfig(context),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '中继节点',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                            Text(
-                              _ds.isUsingPublicServer
-                                  ? '公共服务器（点击自建配置）'
-                                  : '已启用自建 ID / 中继服务器',
-                              style:
-                                  TextStyle(color: p.textMuted, fontSize: 11.5),
-                            ),
-                          ],
-                        ),
+                          ),
+                          Text(
+                            _ds.isUsingPublicServer
+                                ? '公共服务器（点击配置私有中继）'
+                                : '已启用自建 ID / 中继服务器',
+                            style:
+                                TextStyle(color: p.textMuted, fontSize: 11.5),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  if (!_ds.disableSettings)
-                    IconButton(
-                      tooltip: '扫码导入服务器配置',
-                      onPressed: () => _ds.openQrScanner(context),
-                      icon: Icon(
-                        Icons.qr_code_scanner_rounded,
-                        size: 20,
-                        color: p.textMuted,
-                      ),
-                    ),
+                ),
+                if (!_ds.disableSettings)
                   IconButton(
-                    tooltip: '配置中继服务器',
-                    onPressed: () => _ds.openServerConfig(context),
+                    tooltip: '扫码导入服务器配置',
+                    onPressed: () => _ds.openQrScanner(context),
                     icon: Icon(
-                      Icons.chevron_right_rounded,
+                      Icons.qr_code_scanner_rounded,
                       size: 20,
                       color: p.textMuted,
                     ),
                   ),
-                ],
-              ),
+                IconButton(
+                  tooltip: '配置中继服务器',
+                  onPressed: () => _ds.openServerConfig(context),
+                  icon: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: p.textMuted,
+                  ),
+                ),
+              ],
             ),
-          if (showServer) ...[
-            Divider(height: 1, indent: 16, endIndent: 16, color: p.borderSubtle),
-            _VioletSettingTile(
-              key: const ValueKey('violet-setting-relay-diagnostics'),
-              icon: Icons.monitor_heart_outlined,
-              title: '中继端口体检与自建模板',
-              subtitle: '检测 21115–21117 / UDP 21116 · NAT 回环 · Docker 模板',
-              palette: p,
-              onTap: () => _ds.openRelayDiagnostics(context),
-            ),
-          ],
-          if (showServer && showProxy)
-            Divider(height: 1, indent: 16, endIndent: 16, color: p.borderSubtle),
-          if (showProxy)
-            _VioletSettingTile(
-              icon: Icons.hub_outlined,
-              title: '网络代理 (Socks5 / HTTP)',
-              palette: p,
-              onTap: () => _ds.openProxyConfig(context),
-            ),
+          ),
+          Divider(height: 1, indent: 16, endIndent: 16, color: p.borderSubtle),
+          _VioletSettingTile(
+            key: const ValueKey('violet-setting-relay-diagnostics'),
+            icon: Icons.monitor_heart_outlined,
+            title: '中继端口体检与自建模板',
+            subtitle: '检测 21115–21117 / UDP 21116 · NAT 回环 · Docker 模板',
+            palette: p,
+            onTap: () => _ds.openRelayDiagnostics(context),
+          ),
         ],
       ),
     );
@@ -1208,13 +1201,6 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
             palette: p,
             onTap: () => _ds.openKeyboardShortcuts(context),
           ),
-        _VioletSwitchTile(
-          icon: Icons.terminal_rounded,
-          title: '终端扩展按键栏',
-          value: _ds.showTerminalExtraKeys,
-          palette: p,
-          onChanged: _ds.setShowTerminalExtraKeys,
-        ),
       ],
     );
   }
@@ -1222,6 +1208,16 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
   Widget _buildAdvancedCollapsibleSection(VioletPalette p) {
     final tiles = <Widget>[];
     if (!_ds.hideNetwork) {
+      if (!_ds.hideProxy) {
+        tiles.add(
+          _VioletSettingTile(
+            icon: Icons.hub_outlined,
+            title: '网络代理 (Socks5 / HTTP)',
+            palette: p,
+            onTap: () => _ds.openProxyConfig(context),
+          ),
+        );
+      }
       if (!_ds.disableSettings && !_ds.hideWebSocket) {
         tiles.add(
           _VioletSwitchTile(
@@ -1276,7 +1272,14 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
         );
       }
     }
-    tiles.add(
+    tiles.addAll([
+      _VioletSwitchTile(
+        icon: Icons.terminal_rounded,
+        title: '终端扩展按键栏',
+        value: _ds.showTerminalExtraKeys,
+        palette: p,
+        onChanged: _ds.setShowTerminalExtraKeys,
+      ),
       _VioletSwitchTile(
         icon: Icons.fiber_manual_record_outlined,
         title: '自动录制远控会话',
@@ -1287,7 +1290,7 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
         palette: p,
         onChanged: _ds.setAutoRecordOutgoing,
       ),
-    );
+    ]);
     if (tiles.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -1425,14 +1428,15 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           palette: p,
           onTap: () => _showOpenSourceNotice(context, p),
         ),
-        _VioletSettingTile(
-          key: const ValueKey('violet-open-legacy-settings'),
-          icon: Icons.settings_applications_outlined,
-          title: '原版全部设置',
-          subtitle: '查看完整原版高级配置',
-          palette: p,
-          onTap: () => _ds.openLegacySettings(context),
-        ),
+        if (kDebugMode)
+          _VioletSettingTile(
+            key: const ValueKey('violet-open-legacy-settings'),
+            icon: Icons.settings_applications_outlined,
+            title: '原版全部设置（调试）',
+            subtitle: '仅调试版可见，用于对比底层完整配置',
+            palette: p,
+            onTap: () => _ds.openLegacySettings(context),
+          ),
       ],
     );
   }

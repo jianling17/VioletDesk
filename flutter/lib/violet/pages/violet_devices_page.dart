@@ -6,6 +6,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/violet/services/violet_device_routes.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
 enum VioletDeviceTab { recent, favorite, lan }
@@ -13,12 +14,14 @@ enum VioletDeviceTab { recent, favorite, lan }
 abstract class VioletDevicesDataSource extends ChangeNotifier {
   List<Peer> peersFor(VioletDeviceTab tab);
   Set<String> get favoriteIds;
+  Map<String, VioletDeviceRouteProfile> get deviceRoutes => const {};
   bool get isScanningLan => false;
 
   Future<void> loadTab(VioletDeviceTab tab);
   Future<void> scanLan() => loadTab(VioletDeviceTab.lan);
   Future<void> toggleFavorite(Peer peer);
   Future<void> removePeer(VioletDeviceTab tab, Peer peer);
+  Future<void> saveDeviceRoute(VioletDeviceRouteProfile profile) async {}
   Future<void> connectAddress(BuildContext context, String rawAddress) async {}
   Future<void> connectPeer(
     BuildContext context,
@@ -34,6 +37,7 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
   bool _isScanningLan = false;
   final List<Timer> _lanRefreshTimers = [];
   Set<String> _favIds = {};
+  Map<String, VioletDeviceRouteProfile> _routes = const {};
 
   void _safeNotify() {
     if (!_disposed) notifyListeners();
@@ -106,11 +110,15 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
   Set<String> get favoriteIds => _favIds;
 
   @override
+  Map<String, VioletDeviceRouteProfile> get deviceRoutes => _routes;
+
+  @override
   bool get isScanningLan => _isScanningLan;
 
   @override
   Future<void> loadTab(VioletDeviceTab tab) async {
     _ensureListeners();
+    _routes = VioletDeviceRouteStore.loadAll();
     try {
       _favIds = (await bind.mainGetFav()).toSet();
     } catch (_) {}
@@ -180,15 +188,40 @@ class FfiVioletDevicesDataSource extends VioletDevicesDataSource {
   }
 
   @override
+  Future<void> saveDeviceRoute(VioletDeviceRouteProfile profile) async {
+    await VioletDeviceRouteStore.upsert(profile);
+    _routes = VioletDeviceRouteStore.loadAll();
+    _safeNotify();
+  }
+
+  @override
   Future<void> connectPeer(
     BuildContext context,
     Peer peer, {
     bool isFileTransfer = false,
     bool isTerminal = false,
   }) async {
+    var target = peer.id;
+    if (!peer.forceAlwaysRelay) {
+      final route = _routes[VioletDeviceRouteStore.normalizeKey(peer.id)];
+      if (route != null && route.hasLanBinding && route.preferLanWhenReachable) {
+        final resolution = await VioletSmartConnector.resolve(
+          peerId: peer.id,
+          profile: route,
+          discoveredLanIds: gFFI.lanPeersModel.peers.map((p) => p.id),
+        );
+        if (!context.mounted) return;
+        target = resolution.target;
+        showVioletToast(
+          context,
+          resolution.reason,
+          icon: resolution.viaLan ? Icons.lan_rounded : Icons.cloud_queue_rounded,
+        );
+      }
+    }
     await connect(
       context,
-      peer.id,
+      target,
       isFileTransfer: isFileTransfer,
       isTerminal: isTerminal,
       forceRelay: peer.forceAlwaysRelay,
@@ -349,6 +382,34 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _ds.connectPeer(context, peer, isTerminal: true);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.alt_route_rounded, color: p.accent),
+                title: Text('同网直连与备注', style: TextStyle(color: p.textPrimary)),
+                subtitle: Text(
+                  '绑定局域网 IP，在家直连、出门自动走中继',
+                  style: TextStyle(color: p.textMuted, fontSize: 11.5),
+                ),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final existing = _ds.deviceRoutes[
+                      VioletDeviceRouteStore.normalizeKey(peer.id)];
+                  final updated = await showVioletDeviceRouteDialog(
+                    context,
+                    peerId: formatID(peer.id),
+                    initial: existing,
+                    suggestedAlias:
+                        peer.alias.isNotEmpty ? peer.alias : peer.hostname,
+                  );
+                  if (!mounted || updated == null) return;
+                  await _ds.saveDeviceRoute(updated);
+                  if (mounted) {
+                    showVioletToast(
+                      context,
+                      updated.hasLanBinding ? '已保存同网直连绑定' : '已更新设备备注',
+                    );
+                  }
                 },
               ),
               ListTile(
@@ -632,11 +693,15 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
                         final peer = peers[index];
-                        final title = peer.alias.isNotEmpty
-                            ? peer.alias
-                            : (peer.hostname.isNotEmpty
-                                ? peer.hostname
-                                : formatID(peer.id));
+                        final route = _ds.deviceRoutes[
+                            VioletDeviceRouteStore.normalizeKey(peer.id)];
+                        final title = (route != null && route.alias.isNotEmpty)
+                            ? route.alias
+                            : (peer.alias.isNotEmpty
+                                ? peer.alias
+                                : (peer.hostname.isNotEmpty
+                                    ? peer.hostname
+                                    : formatID(peer.id)));
                         return Material(
                           color: Colors.transparent,
                           child: InkWell(
@@ -722,7 +787,11 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
                                                 ),
                                               ),
                                             ),
-                                            if (_tab == VioletDeviceTab.lan) ...[
+                                            if (_tab == VioletDeviceTab.lan ||
+                                                (route != null &&
+                                                    route.hasLanBinding &&
+                                                    route
+                                                        .preferLanWhenReachable)) ...[
                                               const SizedBox(width: 6),
                                               Container(
                                                 padding:
@@ -737,7 +806,9 @@ class _VioletDevicesPageState extends State<VioletDevicesPage> {
                                                       BorderRadius.circular(6),
                                                 ),
                                                 child: Text(
-                                                  '局域网直连',
+                                                  _tab == VioletDeviceTab.lan
+                                                      ? '局域网直连'
+                                                      : '同网优先',
                                                   style: TextStyle(
                                                     color: p.statusOnline,
                                                     fontSize: 10,

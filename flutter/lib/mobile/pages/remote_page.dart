@@ -10,7 +10,9 @@ import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
+import 'package:flutter_hbb/violet/widgets/violet_connection_hud.dart';
 import 'package:flutter_hbb/violet/widgets/violet_floating_mouse_buttons.dart';
+import 'package:flutter_hbb/violet/widgets/violet_key_mapping_layer.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
@@ -99,6 +101,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   bool _showVioletShortcutBar = false;
+  late bool _showConnectionHud =
+      bind.mainGetLocalOption(key: kKeyVioletShowConnectionHud) != 'N';
+  late bool _keyMappingEnabled =
+      bind.mainGetLocalOption(key: kKeyVioletKeyMappingEnabled) == 'Y';
+  bool _keyMappingEditMode = false;
+  VioletKeyMappingConfig _keyMappingConfig = VioletKeyMappingStore.load();
+  final GlobalKey<VioletKeyMappingLayerState> _keyMappingLayerKey =
+      GlobalKey<VioletKeyMappingLayerState>();
   late bool _showVioletMouseButtons =
       bind.mainGetLocalOption(key: kKeyVioletShowMouseButtons) == 'Y';
   bool _mouseButtonsEditMode = false;
@@ -190,7 +200,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         // Mobile has no DesktopTabController, so tab-switch shortcuts will
         // log a no-handler debug line if a user binds one.
         registerSessionShortcutActions(gFFI);
-        _registerMobileChatShortcut();
+        if (!_useCapsuleSidebar) {
+          _registerMobileChatShortcut();
+        }
         registerToolbarShortcuts(context, widget.id, gFFI);
       }
     });
@@ -279,6 +291,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
 
   Future<void> _releaseAllVioletModifiers({bool notify = false}) async {
+    await _keyMappingLayerKey.currentState?.releaseAllHeldKeys();
     if (!_violetShortcutController.hasLockedModifiers) return;
     final released = await _violetShortcutController.releaseAll(_sendVioletKey);
     if (notify && released.isNotEmpty && mounted) {
@@ -714,6 +727,43 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _updateMouseButtonsLayout(VioletMouseButtonsLayout.defaults());
   }
 
+  void _updateKeyMappingConfig(VioletKeyMappingConfig next) {
+    if (mounted) {
+      setState(() => _keyMappingConfig = next);
+    } else {
+      _keyMappingConfig = next;
+    }
+    unawaited(VioletKeyMappingStore.save(next));
+  }
+
+  void _openFileTransferSession() {
+    final connToken = bind.sessionGetConnToken(sessionId: gFFI.sessionId);
+    connect(
+      context,
+      widget.id,
+      loginMethod: bind.sessionGetCommonSync(
+              sessionId: gFFI.sessionId, key: 'login_method', param: '') ??
+          '',
+      isFileTransfer: true,
+      connToken: connToken,
+    );
+  }
+
+  Future<void> _sendClipboardToRemote() async {
+    if (gFFI.ffiModel.viewOnly || !gFFI.inputModel.keyboardPerm) {
+      showToast('当前会话无键盘输入权限');
+      return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (text.isEmpty) {
+      showToast('手机剪贴板为空');
+      return;
+    }
+    bind.sessionInputString(sessionId: sessionId, value: text);
+    showToast('已将剪贴板内容输入远端');
+  }
+
   void _openVioletControlSheet(FfiModel ffiModel) {
     setState(() => _showEdit = false);
     showVioletRemoteControlSheet(
@@ -738,10 +788,57 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           setState(() {
             _showVioletMouseButtons = true;
             _mouseButtonsEditMode = true;
+            _keyMappingEditMode = false;
           });
         }
       },
       onResetMouseButtons: _resetMouseButtonsLayout,
+      showConnectionHud: _showConnectionHud,
+      onToggleConnectionHud: (next) {
+        if (mounted) {
+          setState(() => _showConnectionHud = next);
+        }
+      },
+      keyMappingEnabled: _keyMappingEnabled,
+      keyMappingConfig: _keyMappingConfig,
+      onToggleKeyMapping: (next) {
+        if (mounted) {
+          setState(() {
+            _keyMappingEnabled = next;
+            if (!next) _keyMappingEditMode = false;
+          });
+        }
+      },
+      onSelectKeyMappingProfile: (profileId) {
+        _updateKeyMappingConfig(_keyMappingConfig.withActiveProfile(profileId));
+      },
+      onEditKeyMapping: () {
+        if (mounted) {
+          setState(() {
+            _keyMappingEnabled = true;
+            _keyMappingEditMode = true;
+            _mouseButtonsEditMode = false;
+          });
+        }
+      },
+      onOpenKeyMappingJson: () async {
+        final imported = await showVioletKeyMapJsonDialog(
+          context,
+          profile: _keyMappingConfig.activeProfile,
+        );
+        if (!mounted || imported == null) return;
+        _updateKeyMappingConfig(_keyMappingConfig.upsertProfile(imported));
+        setState(() => _keyMappingEnabled = true);
+      },
+      onOpenFileTransfer: _openFileTransferSession,
+      onSendClipboardText: () => unawaited(_sendClipboardToRemote()),
+      onOpenMoreActions: () => showVioletMoreActionsSheet(
+        context,
+        peerId: widget.id,
+        ffi: gFFI,
+        onOpenFileTransfer: _openFileTransferSession,
+        onSendClipboardText: () => unawaited(_sendClipboardToRemote()),
+      ),
       onChangeOrientationMode: _setRemoteOrientationMode,
       onOpenSidebarSettings: _openSidebarSettings,
       lockedModifierLabels: _violetShortcutController.lockedLabels,
@@ -1171,6 +1268,55 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           Positioned.fill(
             child: Obx(() {
               final ffiModel = gFFI.ffiModel;
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+              final visible = _showConnectionHud &&
+                  hasDisplays &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp &&
+                  !_keyMappingEditMode &&
+                  !_mouseButtonsEditMode;
+              return VioletConnectionHud(
+                visible: visible,
+                peerId: widget.id,
+                ffi: gFFI,
+                onHide: () async {
+                  await bind.mainSetLocalOption(
+                    key: kKeyVioletShowConnectionHud,
+                    value: 'N',
+                  );
+                  if (mounted) setState(() => _showConnectionHud = false);
+                },
+              );
+            }),
+          ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+              final visible = _keyMappingEnabled &&
+                  hasDisplays &&
+                  !ffiModel.viewOnly &&
+                  ffiModel.keyboard &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp;
+              return VioletKeyMappingLayer(
+                key: _keyMappingLayerKey,
+                visible: visible,
+                editMode: _keyMappingEditMode,
+                config: _keyMappingConfig,
+                onSendKey: _sendVioletKey,
+                onConfigChanged: _updateKeyMappingConfig,
+                onExitEditMode: () {
+                  if (mounted) setState(() => _keyMappingEditMode = false);
+                },
+              );
+            }),
+          ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
               // 无条件读取 RxList，避免开关为 false 时短路触发 GetX Obx 异常
               final hasDisplays = ffiModel.pi.displays.isNotEmpty;
               final visible = _useTrackpadInput &&
@@ -1262,11 +1408,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         child: Stack(children: () {
           final paints = [
             ImagePaint(ffiModel: gFFI.ffiModel),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: QualityMonitor(gFFI.qualityMonitorModel),
-            ),
+            if (!_useCapsuleSidebar)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: QualityMonitor(gFFI.qualityMonitorModel),
+              ),
             SizedBox(
               width: 0,
               height: 0,

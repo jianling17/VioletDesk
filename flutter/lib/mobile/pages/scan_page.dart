@@ -10,7 +10,7 @@ import 'package:zxing2/qrcode.dart';
 import '../../common.dart';
 import '../../models/platform_model.dart';
 import '../../violet/theme/violet_theme.dart';
-import '../widgets/dialog.dart';
+import '../../violet/widgets/violet_relay_config_dialog.dart';
 
 class ScanPage extends StatefulWidget {
   @override
@@ -188,7 +188,8 @@ class _ScanPageState extends State<ScanPage> {
     try {
       final sc = ServerConfig.decode(data.substring(7));
       Timer(Duration(milliseconds: 60), () {
-        showServerSettingsWithValue(sc, gFFI.dialogManager, null);
+        if (!mounted) return;
+        showVioletRelayConfigDialog(context, initialConfig: sc);
       });
     } catch (e) {
       showToast('Invalid QR code');

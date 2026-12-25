@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/mobile/pages/scan_page.dart';
-import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/services/violet_relay_diagnostics.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
+import 'package:flutter_hbb/violet/widgets/violet_relay_config_dialog.dart';
 import 'package:get/get.dart';
 
 abstract class VioletRelayDiagnosticsDataSource {
@@ -63,7 +63,7 @@ class FfiVioletRelayDiagnosticsDataSource
 
   @override
   void openLegacyServerSettings(BuildContext context) {
-    showServerSettings(gFFI.dialogManager, (_) {});
+    showVioletRelayConfigDialog(context);
   }
 }
 
