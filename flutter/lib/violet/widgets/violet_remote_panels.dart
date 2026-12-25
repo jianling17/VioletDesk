@@ -165,7 +165,7 @@ class VioletShortcutController extends ChangeNotifier {
   }
 }
 
-/// UU远程风格连接中过渡遮罩（取代原版纯灰背景）
+/// 连接中过渡遮罩（取代原版纯灰背景）
 class VioletRemoteConnectingOverlay extends StatelessWidget {
   const VioletRemoteConnectingOverlay({
     super.key,
@@ -261,7 +261,7 @@ class VioletRemoteConnectingOverlay extends StatelessWidget {
   }
 }
 
-/// UU远程风格悬浮快捷组合键条（修饰键锁 + 高频一键组合键 + 软键盘入口）
+/// 悬浮快捷组合键条（修饰键锁 + 高频一键组合键 + 软键盘入口）
 class VioletRemoteShortcutBar extends StatefulWidget {
   const VioletRemoteShortcutBar({
     super.key,
@@ -648,7 +648,7 @@ class _ShortcutKeyChip extends StatelessWidget {
   }
 }
 
-/// UU远程风格手势操作指南弹窗
+/// 手势操作指南弹窗
 Future<void> showVioletGestureGuideDialog(BuildContext context) {
   final p = VioletTheme.palette(context);
   const items = [
@@ -663,7 +663,7 @@ Future<void> showVioletGestureGuideDialog(BuildContext context) {
   return showVioletDialog<void>(
     context,
     icon: Icons.touch_app_rounded,
-    title: '触控板手势指南（对标 UU远程）',
+    title: '手势与指针指南',
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -920,17 +920,7 @@ Future<void> showVioletRemoteControlSheet(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          _QuickSquareAction(
-                            icon: Icons.logout_rounded,
-                            label: '退出远控',
-                            palette: p,
-                            onTap: () {
-                              Navigator.of(ctx).pop();
-                              onDisconnect();
-                            },
-                          ),
                           if (onChangeOrientationMode != null) ...[
-                            const SizedBox(width: 7),
                             _QuickSquareAction(
                               icon: currentOrientationMode.icon,
                               label: currentOrientationMode.shortLabel,
@@ -944,13 +934,13 @@ Future<void> showVioletRemoteControlSheet(
                                 onChangeOrientationMode(next);
                               },
                             ),
+                            const SizedBox(width: 7),
                           ],
-                          const SizedBox(width: 7),
                           _QuickSquareAction(
                             icon: audioMuted
                                 ? Icons.volume_off_rounded
                                 : Icons.volume_up_rounded,
-                            label: '声音',
+                            label: '远端音频',
                             active: !audioMuted,
                             palette: p,
                             onTap: () async {
@@ -968,7 +958,7 @@ Future<void> showVioletRemoteControlSheet(
                           const SizedBox(width: 7),
                           _QuickSquareAction(
                             icon: Icons.visibility_outlined,
-                            label: '仅观看',
+                            label: '只读观看',
                             active: viewOnly,
                             palette: p,
                             onTap: () async {
@@ -1061,7 +1051,7 @@ Future<void> showVioletRemoteControlSheet(
                       ),
                     ],
                     const SizedBox(height: 14),
-                    _SheetSectionTitle(title: '操作', palette: p),
+                    _SheetSectionTitle(title: '操控方式', palette: p),
                     const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
@@ -1077,7 +1067,7 @@ Future<void> showVioletRemoteControlSheet(
                               children: [
                                 Expanded(
                                   child: _ChoiceSegment(
-                                    label: '屏幕触控',
+                                    label: '触屏直控',
                                     icon: Icons.touch_app_rounded,
                                     selected: isTouchMode,
                                     palette: p,
@@ -1092,7 +1082,7 @@ Future<void> showVioletRemoteControlSheet(
                                 const SizedBox(width: 5),
                                 Expanded(
                                   child: _ChoiceSegment(
-                                    label: '鼠标指针',
+                                    label: '触摸板指针',
                                     icon: Icons.mouse_rounded,
                                     selected: !isTouchMode,
                                     palette: p,
@@ -1147,8 +1137,8 @@ Future<void> showVioletRemoteControlSheet(
                             _DrawerSwitchRow(
                               key: const ValueKey(
                                   'violet-toggle-mouse-buttons'),
-                              title: '显示鼠标按键',
-                              subtitle: '显示左/右/中键与滚轮条（长按拖动位置）',
+                              title: '悬浮鼠键',
+                              subtitle: '在屏幕摆放左/右/中键与滚轮条（长按拖动）',
                               value: currentShowMouseButtons,
                               palette: p,
                               onChanged: (next) async {

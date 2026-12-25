@@ -1,3 +1,13 @@
+> [!IMPORTANT]
+> **VioletDesk（基于 RustDesk 1.5.5 的修改版本 / Modified Derivative of RustDesk 1.5.5）**
+>
+> - 本项目基于上游 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk) 修改而来，继续按 **GNU AGPL-3.0**（见根目录 [LICENCE](LICENCE)）开源发布，**与 RustDesk 官方无隶属或背书关系**。
+> - **源码仓库**：<https://github.com/jianling17/VioletDesk>
+> - **最近修改日期**：2026-12-25（主要变更：独立 Android 包名 `top.v1olet.violetdesk`、移动端纯主控与离线私有中继定向改造、自定义双侧胶囊边栏与右侧直达控制抽屉、双指同向滚动/反向缩放与物理方向悬浮鼠键板、中继体检与 Docker Compose 模板页；详见 [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)）。
+> - 本软件按“原样（AS IS）”提供，不附带任何明示或默示担保。
+>
+> 以下保留上游 RustDesk 文档作为底层架构与构建参考。
+
 <p align="center">
   <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •

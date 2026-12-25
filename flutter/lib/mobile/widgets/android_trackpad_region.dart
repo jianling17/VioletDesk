@@ -37,16 +37,16 @@ abstract class TrackpadInputSink {
 
   Future<void> scrollBy(int dx, int dy);
 
-  /// Pinch-to-zoom the remote canvas around [focalPoint] (UU Remote style).
+  /// Pinch-to-zoom the remote canvas around [focalPoint].
   Future<void> zoomBy(double scaleDelta, Offset focalPoint);
 
-  /// Pan the remote canvas while zooming (UU Remote style).
+  /// Pan the remote canvas while zooming.
   Future<void> panBy(Offset delta);
 
   Future<void> altTab({bool reverse = false});
 }
 
-/// Logistic S-curve acceleration matching macOS / UU Remote trackpad feel:
+/// Logistic S-curve acceleration for trackpad pointer motion:
 /// - low speeds attenuate below 1.0 for precise button targeting
 /// - mid speeds ramp smoothly through an inflection point
 /// - high speeds accelerate sharply and saturate softly for wide screens

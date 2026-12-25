@@ -1418,12 +1418,74 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
           onTap: () => _copyValue('安全指纹', _ds.fingerprint),
         ),
         _VioletSettingTile(
+          key: const ValueKey('violet-about-license'),
+          icon: Icons.gavel_rounded,
+          title: '开源许可与归属',
+          subtitle: '基于 RustDesk 1.5.5（AGPL-3.0）修改 · 查看源码与声明',
+          palette: p,
+          onTap: () => _showOpenSourceNotice(context, p),
+        ),
+        _VioletSettingTile(
           key: const ValueKey('violet-open-legacy-settings'),
           icon: Icons.settings_applications_outlined,
           title: '原版全部设置',
           subtitle: '查看完整原版高级配置',
           palette: p,
           onTap: () => _ds.openLegacySettings(context),
+        ),
+      ],
+    );
+  }
+
+  void _showOpenSourceNotice(BuildContext context, VioletPalette p) {
+    const repoUrl = 'https://github.com/jianling17/VioletDesk';
+    showVioletDialog<void>(
+      context,
+      icon: Icons.gavel_rounded,
+      title: '开源许可与归属声明',
+      content: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'VioletDesk 是基于 RustDesk 1.5.5 开源仓库修改的派生版本，保留上游作者版权并继续依据 GNU AGPL-3.0 协议发布。本项目与 RustDesk 官方无隶属、合作或背书关系。',
+              style: TextStyle(color: p.textPrimary, fontSize: 13, height: 1.5),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '最近修改日期：2026-12-25\n主要改动：独立 Android 包名（top.v1olet.violetdesk）、纯主控与离线私有中继定向界面、自定义双侧胶囊边栏、贴边控制抽屉及悬浮鼠键板。',
+              style: TextStyle(color: p.textMuted, fontSize: 12.2, height: 1.45),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '本软件按“原样（AS IS）”提供，不附带任何明示或默示担保。完整对应源码与构建说明请访问：\n$repoUrl',
+              style: TextStyle(color: p.textMuted, fontSize: 12.2, height: 1.45),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            showLicensePage(
+              context: context,
+              applicationName: 'VioletDesk',
+              applicationVersion: _ds.appVersion,
+              applicationLegalese:
+                  'Modified from RustDesk 1.5.5 under GNU AGPL-3.0\n$repoUrl',
+            );
+          },
+          child: const Text('依赖许可'),
+        ),
+        TextButton(
+          onPressed: () => _copyValue('源码仓库地址', repoUrl),
+          child: const Text('复制源码链接'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('知道了'),
         ),
       ],
     );

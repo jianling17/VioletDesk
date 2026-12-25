@@ -13,14 +13,14 @@ const String kKeyVioletTouchMultiTouch = 'violet-touch-multitouch';
 /// 本地开关：鼠标指针模式下是否显示悬浮鼠标按键（左键/右键/中键/滚轮条），默认关闭。
 const String kKeyVioletShowMouseButtons = 'violet-show-mouse-buttons';
 
-/// 本地持久化键：4 个悬浮鼠标按键的归一化相对位置（横竖屏各自独立记忆）。
-const String kKeyVioletMouseButtonsLayout = 'violet-mouse-buttons-layout-v1';
+/// 本地持久化键：4 个悬浮鼠标按键的归一化相对位置（横竖屏各自独立记忆，v2 为双手拇指弧区布局）。
+const String kKeyVioletMouseButtonsLayout = 'violet-mouse-buttons-layout-v2';
 
 enum VioletMouseButtonId { left, right, middle, wheel }
 
-/// 归一化位置布局（参考 UU远程 默认布局）：
-/// - 左键 / 右键：底部中偏左、中偏右
-/// - 中键 / 滚轮条：右侧偏中并排放置
+/// 归一化位置布局（双手拇指舒适弧区默认分布）：
+/// - 左键 / 右键：左下弧区（便于左手按住左键、右手滑触控板协作拖拽）
+/// - 中键 / 滚轮条：右侧偏中区域（便于右手拇指滚屏与点击中键）
 @immutable
 class VioletMouseButtonsLayout {
   const VioletMouseButtonsLayout({
@@ -30,10 +30,10 @@ class VioletMouseButtonsLayout {
   factory VioletMouseButtonsLayout.defaults() {
     return const VioletMouseButtonsLayout(
       positions: {
-        VioletMouseButtonId.left: Offset(0.43, 0.80),
-        VioletMouseButtonId.right: Offset(0.55, 0.80),
-        VioletMouseButtonId.middle: Offset(0.825, 0.52),
-        VioletMouseButtonId.wheel: Offset(0.885, 0.52),
+        VioletMouseButtonId.left: Offset(0.14, 0.78),
+        VioletMouseButtonId.right: Offset(0.24, 0.66),
+        VioletMouseButtonId.middle: Offset(0.79, 0.66),
+        VioletMouseButtonId.wheel: Offset(0.87, 0.50),
       },
     );
   }
@@ -893,7 +893,7 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip>
   }
 }
 
-/// 简洁鼠标图标绘制（参考 UU远程：左键/右键/中键高亮分区）。
+/// 原创线框风鼠键图标（紫罗兰高亮分区 + L / R / M 标识）。
 class _MouseGlyphPainter extends CustomPainter {
   const _MouseGlyphPainter({
     required this.buttonId,
@@ -910,48 +910,68 @@ class _MouseGlyphPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, 0, w, h),
-      Radius.circular(w * 0.48),
+      Rect.fromLTWH(0.8, 0.8, w - 1.6, h - 1.6),
+      Radius.circular(w * 0.44),
     );
 
-    final bodyPaint = Paint()
+    final strokePaint = Paint()
       ..color = Colors.white.withOpacity(pressed ? 0.96 : 0.78)
-      ..style = PaintingStyle.fill;
-    canvas.drawRRect(rrect, bodyPaint);
-
-    final highlightPaint = Paint()
-      ..color = pressed ? accentColor : accentColor.withOpacity(0.92)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    final fillPaint = Paint()
+      ..color = pressed
+          ? accentColor.withOpacity(0.95)
+          : accentColor.withOpacity(0.42)
       ..style = PaintingStyle.fill;
 
     canvas.save();
     canvas.clipRRect(rrect);
     if (buttonId == VioletMouseButtonId.left) {
-      canvas.drawRect(Rect.fromLTWH(0, 0, w * 0.48, h * 0.44), highlightPaint);
+      canvas.drawRect(Rect.fromLTWH(0, 0, w * 0.5, h * 0.42), fillPaint);
     } else if (buttonId == VioletMouseButtonId.right) {
-      canvas.drawRect(
-        Rect.fromLTWH(w * 0.52, 0, w * 0.48, h * 0.44),
-        highlightPaint,
-      );
+      canvas.drawRect(Rect.fromLTWH(w * 0.5, 0, w * 0.5, h * 0.42), fillPaint);
     } else if (buttonId == VioletMouseButtonId.middle) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(
-            center: Offset(w * 0.5, h * 0.27),
-            width: w * 0.24,
+            center: Offset(w * 0.5, h * 0.24),
+            width: w * 0.28,
             height: h * 0.26,
           ),
-          Radius.circular(w * 0.12),
+          Radius.circular(w * 0.14),
         ),
-        highlightPaint,
+        fillPaint,
       );
     }
     canvas.restore();
 
-    final linePaint = Paint()
-      ..color = const Color(0xFF1E1D28).withOpacity(0.65)
-      ..strokeWidth = 1.1;
-    canvas.drawLine(Offset(w * 0.5, 0), Offset(w * 0.5, h * 0.44), linePaint);
-    canvas.drawLine(Offset(0, h * 0.44), Offset(w, h * 0.44), linePaint);
+    canvas.drawRRect(rrect, strokePaint);
+    canvas.drawLine(Offset(w * 0.5, 1), Offset(w * 0.5, h * 0.42), strokePaint);
+    canvas.drawLine(
+        Offset(1, h * 0.42), Offset(w - 1, h * 0.42), strokePaint);
+
+    final glyphText = buttonId == VioletMouseButtonId.left
+        ? 'L'
+        : (buttonId == VioletMouseButtonId.right ? 'R' : 'M');
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: glyphText,
+        style: TextStyle(
+          color: Colors.white.withOpacity(pressed ? 1.0 : 0.92),
+          fontSize: w * 0.40,
+          fontWeight: FontWeight.w800,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    textPainter.paint(
+      canvas,
+      Offset(
+        (w - textPainter.width) / 2,
+        h * 0.48 + (h * 0.44 - textPainter.height) / 2,
+      ),
+    );
   }
 
   @override

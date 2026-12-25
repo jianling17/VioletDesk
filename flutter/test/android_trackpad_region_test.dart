@@ -548,7 +548,7 @@ void main() {
     expect(sink.moves, isEmpty);
   });
 
-  testWidgets('two-finger pinch zooms remote canvas without scrolling (UU style)',
+  testWidgets('two-finger pinch zooms remote canvas without scrolling',
       (tester) async {
     final sink = _FakeTrackpadSink();
     await tester.pumpWidget(_host(sink));

@@ -27,9 +27,10 @@ class _FakeMouseButtonsSink implements MouseButtonsInputSink {
 void main() {
   test('VioletMouseButtonsLayout defaults and JSON round-trip', () {
     final defaults = VioletMouseButtonsLayout.defaults();
-    expect(defaults.positionOf(VioletMouseButtonId.left).dx, lessThan(0.5));
-    expect(defaults.positionOf(VioletMouseButtonId.right).dx, greaterThan(0.5));
-    expect(defaults.positionOf(VioletMouseButtonId.middle).dx, greaterThan(0.75));
+    expect(defaults.positionOf(VioletMouseButtonId.left).dx,
+        lessThan(defaults.positionOf(VioletMouseButtonId.right).dx));
+    expect(defaults.positionOf(VioletMouseButtonId.right).dx, lessThan(0.5));
+    expect(defaults.positionOf(VioletMouseButtonId.middle).dx, greaterThan(0.7));
     expect(defaults.positionOf(VioletMouseButtonId.wheel).dx,
         greaterThan(defaults.positionOf(VioletMouseButtonId.middle).dx));
 
