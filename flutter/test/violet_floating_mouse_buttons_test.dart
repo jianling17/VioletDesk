@@ -88,6 +88,8 @@ void main() {
     await tester.pump();
     expect(sink.events.sublist(2), ['down:wheel', 'up:wheel']);
 
+    final thumbFinder = find.byKey(const ValueKey('violet-mouse-wheel-thumb'));
+    final thumbBeforeY = tester.getCenter(thumbFinder).dy;
     final wheelCenter =
         tester.getCenter(find.byKey(const ValueKey('violet-mouse-btn-wheel')));
     final wheelSwipe = await tester.createGesture(
@@ -96,10 +98,16 @@ void main() {
     );
     await wheelSwipe.down(wheelCenter);
     await wheelSwipe.moveBy(const Offset(0, -36));
-    await wheelSwipe.up();
     await tester.pump();
+    // 物理鼠标滚轮方向：滑块向上拨动（y 变小）-> 发送正值 +y 滚轮（向上滚）
+    expect(tester.getCenter(thumbFinder).dy, lessThan(thumbBeforeY - 8));
     expect(sink.scrolls, isNotEmpty);
-    expect(sink.scrolls.any((s) => s.dy < 0), isTrue);
+    expect(sink.scrolls.any((s) => s.dy > 0), isTrue);
+
+    await wheelSwipe.up();
+    await tester.pumpAndSettle();
+    // 松手后滑块平滑回中
+    expect(tester.getCenter(thumbFinder).dy, closeTo(thumbBeforeY, 0.5));
   });
 
   testWidgets('long-press unlocks dragging and persists updated button position',

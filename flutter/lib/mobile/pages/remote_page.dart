@@ -1208,6 +1208,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               rightYFraction: _sidebarConfig.rightYFraction,
               onActionTapEdge: (edge) => _lastSidebarTapEdge = edge,
               onActionTapOrigin: (origin) => _lastSidebarTapOrigin = origin,
+              onDirectHandleTap: _sidebarConfig.rightDirectOpenPanel
+                  ? (edge) {
+                      _lastSidebarTapEdge = edge;
+                      _openVioletControlSheet(ffiModel);
+                    }
+                  : null,
               onPositionChanged: (edge, yFraction) {
                 final next = edge == CapsuleSidebarEdge.left
                     ? _sidebarConfig.withPositions(leftYFraction: yFraction)

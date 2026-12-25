@@ -304,6 +304,7 @@ class CapsuleSidebarLayer extends StatefulWidget {
     this.onPositionChanged,
     this.onActionTapOrigin,
     this.onActionTapEdge,
+    this.onDirectHandleTap,
     this.expandLabel = 'Show toolbar',
     this.collapseLabel = 'Hide toolbar',
     this.backgroundColor = const Color(0xE626262C),
@@ -321,6 +322,9 @@ class CapsuleSidebarLayer extends StatefulWidget {
       onPositionChanged;
   final ValueChanged<Offset>? onActionTapOrigin;
   final ValueChanged<CapsuleSidebarEdge>? onActionTapEdge;
+  /// 若某侧边栏配置了直达回调（例如右侧轻点三条杠直接滑出控制面板），
+  /// 短按把手时直接触发该回调而不先展开二级菜单；长按上下拖动依然照常生效。
+  final ValueChanged<CapsuleSidebarEdge>? onDirectHandleTap;
   final String expandLabel;
   final String collapseLabel;
   final Color backgroundColor;
@@ -379,6 +383,11 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
 
   void _toggle(CapsuleSidebarEdge edge) {
     if (_draggingEdge != null) return;
+    if (edge == CapsuleSidebarEdge.right && widget.onDirectHandleTap != null) {
+      _closeAll();
+      widget.onDirectHandleTap!(edge);
+      return;
+    }
     setState(() {
       if (!_openEdges.remove(edge)) {
         _openEdges.add(edge);
@@ -546,7 +555,8 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
                   actions: widget.leftActions,
                   maxHeight: maxHeight,
                 ),
-              if (widget.rightActions.isNotEmpty)
+              if (widget.rightActions.isNotEmpty ||
+                  widget.onDirectHandleTap != null)
                 _buildPositionedSidebar(
                   edge: CapsuleSidebarEdge.right,
                   actions: widget.rightActions,

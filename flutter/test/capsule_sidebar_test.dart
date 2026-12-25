@@ -183,4 +183,56 @@ void main() {
     expect(movedFraction!, lessThan(0.3));
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
   });
+
+  testWidgets('right handle opens panel directly on tap while still draggable',
+      (tester) async {
+    CapsuleSidebarEdge? directEdge;
+    CapsuleSidebarEdge? movedEdge;
+    double? movedFraction;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 800,
+            height: 420,
+            child: CapsuleSidebarLayer(
+              visible: true,
+              leftActions: [
+                CapsuleSidebarAction(
+                  icon: Icons.keyboard,
+                  label: '系统键盘',
+                  onPressed: () {},
+                ),
+              ],
+              rightActions: const [],
+              onDirectHandleTap: (edge) => directEdge = edge,
+              onPositionChanged: (edge, y) {
+                movedEdge = edge;
+                movedFraction = y;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final rightHandle =
+        find.byKey(const ValueKey('capsule-sidebar-right-handle'));
+    await tester.tap(rightHandle);
+    await tester.pumpAndSettle();
+    expect(directEdge, CapsuleSidebarEdge.right);
+    expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isFalse);
+
+    final start = tester.getCenter(rightHandle);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 250));
+    await gesture.moveBy(const Offset(0, -100));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(movedEdge, CapsuleSidebarEdge.right);
+    expect(movedFraction, isNotNull);
+    expect(movedFraction!, lessThan(0.4));
+  });
 }

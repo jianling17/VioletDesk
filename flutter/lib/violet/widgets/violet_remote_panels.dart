@@ -1372,6 +1372,15 @@ Future<void> showVioletRemoteControlSheet(
                       childAspectRatio: 1.16,
                       children: [
                         _ToolTile(
+                          icon: Icons.keyboard_rounded,
+                          label: '系统键盘',
+                          palette: p,
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            onOpenKeyboard();
+                          },
+                        ),
+                        _ToolTile(
                           icon: Icons.keyboard_command_key_rounded,
                           label: shortcutBarVisible ? '隐藏组合键' : '组合键条',
                           selected: shortcutBarVisible,
@@ -1382,15 +1391,6 @@ Future<void> showVioletRemoteControlSheet(
                           },
                         ),
                         _ToolTile(
-                          icon: Icons.keyboard_rounded,
-                          label: '系统键盘',
-                          palette: p,
-                          onTap: () {
-                            Navigator.of(ctx).pop();
-                            onOpenKeyboard();
-                          },
-                        ),
-                        _ToolTile(
                           icon: Icons.view_carousel_outlined,
                           label: '任务视图',
                           palette: p,
@@ -1398,6 +1398,25 @@ Future<void> showVioletRemoteControlSheet(
                             Navigator.of(ctx).pop();
                             sendVioletKeyToFfi(ffi,
                                 name: 'VK_TAB', command: true);
+                          },
+                        ),
+                        _ToolTile(
+                          icon: Icons.desktop_windows_outlined,
+                          label: '回到桌面',
+                          palette: p,
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            sendVioletKeyToFfi(ffi,
+                                name: 'VK_D', command: true);
+                          },
+                        ),
+                        _ToolTile(
+                          icon: Icons.touch_app_outlined,
+                          label: '手势指南',
+                          palette: p,
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            showVioletGestureGuideDialog(context);
                           },
                         ),
                         _ToolTile(
@@ -1416,25 +1435,6 @@ Future<void> showVioletRemoteControlSheet(
                           onTap: () {
                             Navigator.of(ctx).pop();
                             bind.sessionLockScreen(sessionId: ffi.sessionId);
-                          },
-                        ),
-                        _ToolTile(
-                          icon: Icons.touch_app_outlined,
-                          label: '手势指南',
-                          palette: p,
-                          onTap: () {
-                            Navigator.of(ctx).pop();
-                            showVioletGestureGuideDialog(context);
-                          },
-                        ),
-                        _ToolTile(
-                          icon: Icons.desktop_windows_outlined,
-                          label: '回到桌面',
-                          palette: p,
-                          onTap: () {
-                            Navigator.of(ctx).pop();
-                            sendVioletKeyToFfi(ffi,
-                                name: 'VK_D', command: true);
                           },
                         ),
                         if (onOpenSidebarSettings != null)

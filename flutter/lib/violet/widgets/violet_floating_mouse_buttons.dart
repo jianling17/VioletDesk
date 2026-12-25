@@ -675,18 +675,35 @@ class _DraggableWheelStrip extends StatefulWidget {
   State<_DraggableWheelStrip> createState() => _DraggableWheelStripState();
 }
 
-class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
+class _DraggableWheelStripState extends State<_DraggableWheelStrip>
+    with SingleTickerProviderStateMixin {
   Timer? _longPressTimer;
+  late final AnimationController _returnController;
+  double _returnStartOffset = 0;
   int? _pointer;
   Offset _downPos = Offset.zero;
   double _remainderY = 0;
+  double _thumbOffsetY = 0;
   bool _isActive = false;
   bool _isDraggingPos = false;
   bool _scrolled = false;
 
+  static const double _maxThumbOffset = 18.0;
+
   @override
   void initState() {
     super.initState();
+    _returnController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    )..addListener(() {
+        final t = Curves.easeOutCubic.transform(_returnController.value);
+        if (mounted) {
+          setState(() {
+            _thumbOffsetY = _returnStartOffset * (1.0 - t);
+          });
+        }
+      });
     widget.pointerCount.addListener(_onPointerCountChanged);
   }
 
@@ -704,15 +721,18 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
   @override
   void dispose() {
     widget.pointerCount.removeListener(_onPointerCountChanged);
+    _returnController.dispose();
     _cancelTimer();
     super.dispose();
   }
 
   void _onDown(PointerDownEvent e) {
     if (_pointer != null) return;
+    _returnController.stop();
     _pointer = e.pointer;
     _downPos = e.position;
     _remainderY = 0;
+    _thumbOffsetY = 0;
     _scrolled = false;
     _isActive = true;
     _isDraggingPos = false;
@@ -752,10 +772,18 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
       _cancelTimer();
     }
     if (!_scrolled) return;
+    setState(() {
+      _thumbOffsetY = (_thumbOffsetY + e.delta.dy)
+          .clamp(-_maxThumbOffset, _maxThumbOffset)
+          .toDouble();
+    });
     _remainderY += e.delta.dy;
-    final steps = (_remainderY / widget.wheelStepPx).truncate();
+    // 物理鼠标滚轮方向（与触控板自然滚动相反）：
+    // 手指把滑块向上拨（delta.dy < 0）-> 发送正值 +y（滚轮向上滚，内容回到上方）；
+    // 手指把滑块向下拨（delta.dy > 0）-> 发送负值 -y（滚轮向下滚，内容向下翻）。
+    final steps = (-_remainderY / widget.wheelStepPx).truncate();
     if (steps != 0) {
-      _remainderY -= steps * widget.wheelStepPx;
+      _remainderY += steps * widget.wheelStepPx;
       widget.onScrollStep(steps);
     }
   }
@@ -769,6 +797,12 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
     _isDraggingPos = false;
     _remainderY = 0;
     _scrolled = false;
+    if (_thumbOffsetY.abs() > 0.1) {
+      _returnStartOffset = _thumbOffsetY;
+      _returnController.forward(from: 0);
+    } else {
+      _thumbOffsetY = 0;
+    }
     if (wasDragging) {
       widget.onDragStateChanged(false);
     }
@@ -778,6 +812,8 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
   @override
   Widget build(BuildContext context) {
     final highlight = _isActive || _isDraggingPos || widget.editMode;
+    final scrollingUp = _thumbOffsetY < -3.0;
+    final scrollingDown = _thumbOffsetY > 3.0;
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: _onDown,
@@ -806,27 +842,49 @@ class _DraggableWheelStripState extends State<_DraggableWheelStrip> {
           ],
         ),
         child: Center(
-          child: Container(
-            width: widget.width - 10,
-            height: 44,
-            decoration: BoxDecoration(
-              color: _isDraggingPos
-                  ? widget.accentColor
-                  : widget.accentColor.withOpacity(0.88),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.arrow_drop_up_rounded,
-                    size: 15, color: Colors.white),
-                SizedBox(
-                  height: 6,
-                  child: Icon(Icons.circle, size: 5, color: Colors.white),
-                ),
-                Icon(Icons.arrow_drop_down_rounded,
-                    size: 15, color: Colors.white),
-              ],
+          child: Transform.translate(
+            offset: Offset(0, _thumbOffsetY),
+            child: Container(
+              key: const ValueKey('violet-mouse-wheel-thumb'),
+              width: widget.width - 10,
+              height: 44,
+              decoration: BoxDecoration(
+                color: _isDraggingPos || _scrolled
+                    ? widget.accentColor
+                    : widget.accentColor.withOpacity(0.88),
+                borderRadius: BorderRadius.circular(9),
+                boxShadow: _scrolled
+                    ? [
+                        BoxShadow(
+                          color: widget.accentColor.withOpacity(0.55),
+                          blurRadius: 10,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.arrow_drop_up_rounded,
+                    size: scrollingUp ? 17 : 15,
+                    color: scrollingUp
+                        ? Colors.white
+                        : Colors.white.withOpacity(0.82),
+                  ),
+                  const SizedBox(
+                    height: 6,
+                    child: Icon(Icons.circle, size: 5, color: Colors.white),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: scrollingDown ? 17 : 15,
+                    color: scrollingDown
+                        ? Colors.white
+                        : Colors.white.withOpacity(0.82),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

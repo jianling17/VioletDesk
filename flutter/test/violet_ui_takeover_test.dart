@@ -373,23 +373,16 @@ void main() {
   test('VioletSidebarConfig defaults, guards panel hiding, and round-trips JSON',
       () {
     final defaults = VioletSidebarConfig.defaults();
-    expect(
-      defaults.rightActions,
-      [
-        VioletSidebarActionId.close,
-        VioletSidebarActionId.panel,
-        VioletSidebarActionId.keyboard,
-        VioletSidebarActionId.controlMode,
-        VioletSidebarActionId.resetZoom,
-      ],
-    );
+    expect(defaults.rightDirectOpenPanel, isTrue);
+    expect(defaults.rightActions, [VioletSidebarActionId.panel]);
     expect(
       defaults.leftActions,
       containsAll([
+        VioletSidebarActionId.keyboard,
+        VioletSidebarActionId.resetZoom,
         VioletSidebarActionId.shortcuts,
         VioletSidebarActionId.gestureGuide,
         VioletSidebarActionId.orientation,
-        VioletSidebarActionId.more,
       ]),
     );
 

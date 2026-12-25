@@ -5,8 +5,8 @@ import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
-/// 本地持久化键：左右侧边栏自定义按钮与垂直位置。
-const String kKeyVioletSidebarConfig = 'violet-sidebar-config-v1';
+/// 本地持久化键：左右侧边栏自定义按钮与垂直位置（v2 默认右侧直达控制面板，键盘与还原移至左侧）。
+const String kKeyVioletSidebarConfig = 'violet-sidebar-config-v2';
 
 enum VioletSidebarActionId {
   close,
@@ -116,29 +116,28 @@ class VioletSidebarConfig {
     required this.rightActions,
     this.leftYFraction = 0.5,
     this.rightYFraction = 0.5,
+    this.rightDirectOpenPanel = true,
   });
 
   /// 默认配置：
-  /// - 右侧边栏：断开、面板、键盘、触控板/触屏切换、还原
-  /// - 左侧边栏：组合键、手势、横竖屏、更多、安卓键
+  /// - 右侧边栏：仅保留「控制面板」把手，点击右侧三条杠直接弹出贴边控制面板（面板内已完整集成断开/触控/指针/键盘/还原等）
+  /// - 左侧边栏：键盘、还原、组合键、手势、横竖屏、安卓键
   factory VioletSidebarConfig.defaults() {
     return const VioletSidebarConfig(
       rightActions: [
-        VioletSidebarActionId.close,
         VioletSidebarActionId.panel,
-        VioletSidebarActionId.keyboard,
-        VioletSidebarActionId.controlMode,
-        VioletSidebarActionId.resetZoom,
       ],
       leftActions: [
+        VioletSidebarActionId.keyboard,
+        VioletSidebarActionId.resetZoom,
         VioletSidebarActionId.shortcuts,
         VioletSidebarActionId.gestureGuide,
         VioletSidebarActionId.orientation,
-        VioletSidebarActionId.more,
         VioletSidebarActionId.mobileActions,
       ],
       leftYFraction: 0.5,
       rightYFraction: 0.5,
+      rightDirectOpenPanel: true,
     );
   }
 
@@ -146,6 +145,7 @@ class VioletSidebarConfig {
   final List<VioletSidebarActionId> rightActions;
   final double leftYFraction;
   final double rightYFraction;
+  final bool rightDirectOpenPanel;
 
   VioletSidebarPlacement placementOf(VioletSidebarActionId id) {
     if (leftActions.contains(id)) return VioletSidebarPlacement.left;
@@ -178,6 +178,7 @@ class VioletSidebarConfig {
       rightActions: List.unmodifiable(nextRight),
       leftYFraction: leftYFraction,
       rightYFraction: rightYFraction,
+      rightDirectOpenPanel: rightDirectOpenPanel,
     );
   }
 
@@ -192,6 +193,17 @@ class VioletSidebarConfig {
           (leftYFraction ?? this.leftYFraction).clamp(0.0, 1.0).toDouble(),
       rightYFraction:
           (rightYFraction ?? this.rightYFraction).clamp(0.0, 1.0).toDouble(),
+      rightDirectOpenPanel: rightDirectOpenPanel,
+    );
+  }
+
+  VioletSidebarConfig withRightDirectOpenPanel(bool value) {
+    return VioletSidebarConfig(
+      leftActions: leftActions,
+      rightActions: rightActions,
+      leftYFraction: leftYFraction,
+      rightYFraction: rightYFraction,
+      rightDirectOpenPanel: value,
     );
   }
 
@@ -200,6 +212,7 @@ class VioletSidebarConfig {
         'right': rightActions.map((e) => e.storageKey).toList(growable: false),
         'leftY': leftYFraction.clamp(0.0, 1.0).toDouble(),
         'rightY': rightYFraction.clamp(0.0, 1.0).toDouble(),
+        'rightDirectPanel': rightDirectOpenPanel,
       };
 
   String encode() => jsonEncode(toJson());
@@ -253,6 +266,9 @@ class VioletSidebarConfig {
         rightActions: List.unmodifiable(right),
         leftYFraction: parseY(map['leftY']),
         rightYFraction: parseY(map['rightY']),
+        rightDirectOpenPanel: map['rightDirectPanel'] is bool
+            ? map['rightDirectPanel'] as bool
+            : true,
       );
     } catch (_) {
       return VioletSidebarConfig.defaults();
@@ -395,7 +411,58 @@ Future<void> showVioletSidebarSettingsSheet(
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '右侧把手直达控制面板',
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: 12.8,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '轻点右侧三条杠直接滑出右侧面板（长按可上下拖动）',
+                                  style: TextStyle(
+                                    color: p.textMuted,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Transform.scale(
+                            scale: 0.84,
+                            child: Switch(
+                              key: const ValueKey(
+                                  'sidebar-cfg-right-direct-panel'),
+                              value: current.rightDirectOpenPanel,
+                              activeColor: Colors.white,
+                              activeTrackColor: p.accent,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              onChanged: (next) => apply(
+                                current.withRightDirectOpenPanel(next),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     Flexible(
                       child: ListView.separated(
                         shrinkWrap: true,
