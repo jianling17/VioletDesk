@@ -29,6 +29,9 @@ import 'mobile/pages/home_page.dart';
 import 'mobile/pages/server_page.dart';
 import 'mobile/widgets/deploy_dialog.dart';
 import 'models/platform_model.dart';
+import 'violet/pages/violet_home_page.dart';
+import 'violet/services/violet_orientation_controller.dart';
+import 'violet/theme/violet_theme.dart';
 
 /// Basic window and launch properties.
 int? kWindowId;
@@ -174,10 +177,16 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() async {
+  if (!VioletOrientationController.instance.isTabletFormFactor) {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+  }
   await initEnv(kAppTypeMain);
   checkUpdate();
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
+  await VioletOrientationController.instance.applyAppDefaultOrientation();
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
@@ -497,15 +506,19 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           title: isWeb
               ? '${bind.mainGetAppNameSync()} Web Client V2 (Preview)'
-              : bind.mainGetAppNameSync(),
-          theme: MyTheme.lightTheme,
-          darkTheme: MyTheme.darkTheme,
+              : isAndroid
+                  ? 'VioletDesk'
+                  : bind.mainGetAppNameSync(),
+          theme: VioletTheme.light,
+          darkTheme: VioletTheme.dark,
           themeMode: MyTheme.currentThemeMode(),
           home: isDesktop
               ? const DesktopTabPage()
               : isWeb
                   ? WebHomePage()
-                  : HomePage(),
+                  : isAndroid
+                      ? const VioletAndroidRoot()
+                      : HomePage(),
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

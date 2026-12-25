@@ -9,7 +9,8 @@ import 'package:zxing2/qrcode.dart';
 
 import '../../common.dart';
 import '../../models/platform_model.dart';
-import '../widgets/dialog.dart';
+import '../../violet/theme/violet_theme.dart';
+import '../../violet/widgets/violet_relay_config_dialog.dart';
 
 class ScanPage extends StatefulWidget {
   @override
@@ -33,32 +34,60 @@ class _ScanPageState extends State<ScanPage> {
 
   @override
   Widget build(BuildContext context) {
+    final p = VioletTheme.palette(context);
     return Scaffold(
+      backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text('Scan QR'),
-        actions: [
-          _buildImagePickerButton(),
-          _buildFlashToggleButton(),
-          _buildCameraSwitchButton(),
+        backgroundColor: Colors.black.withOpacity(0.55),
+        foregroundColor: Colors.white,
+        title: const Text('扫码导入配置'),
+      ),
+      body: Stack(
+        children: [
+          _buildQrView(context),
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 32,
+            child: SafeArea(
+              top: false,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xE61A1924),
+                  borderRadius: BorderRadius.circular(VioletTheme.pillRadius),
+                  border: Border.all(color: Colors.white.withOpacity(0.14)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _buildImagePickerButton(),
+                    _buildFlashToggleButton(p),
+                    _buildCameraSwitchButton(),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
-      body: _buildQrView(context),
     );
   }
 
   Widget _buildQrView(BuildContext context) {
     var scanArea = MediaQuery.of(context).size.width < 400 ||
             MediaQuery.of(context).size.height < 400
-        ? 150.0
-        : 300.0;
+        ? 180.0
+        : 280.0;
     return QRView(
       key: qrKey,
       onQRViewCreated: _onQRViewCreated,
       overlay: QrScannerOverlayShape(
-        borderColor: Colors.red,
-        borderRadius: 10,
-        borderLength: 30,
-        borderWidth: 10,
+        borderColor: VioletPalette.dark.accent,
+        borderRadius: 16,
+        borderLength: 32,
+        borderWidth: 6,
         cutOutSize: scanArea,
       ),
       onPermissionSet: (ctrl, p) => _onPermissionSet(context, ctrl, p),
@@ -110,18 +139,20 @@ class _ScanPageState extends State<ScanPage> {
 
   Widget _buildImagePickerButton() {
     return IconButton(
+      tooltip: '从相册选择',
       color: Colors.white,
-      icon: Icon(Icons.image_search),
-      iconSize: 32.0,
+      icon: const Icon(Icons.photo_library_outlined),
+      iconSize: 26.0,
       onPressed: _pickImage,
     );
   }
 
-  Widget _buildFlashToggleButton() {
+  Widget _buildFlashToggleButton(VioletPalette p) {
     return IconButton(
-      color: Colors.yellow,
-      icon: Icon(Icons.flash_on),
-      iconSize: 32.0,
+      tooltip: '手电筒',
+      color: p.accentHover,
+      icon: const Icon(Icons.flashlight_on_rounded),
+      iconSize: 26.0,
       onPressed: () async {
         await controller?.toggleFlash();
       },
@@ -130,9 +161,10 @@ class _ScanPageState extends State<ScanPage> {
 
   Widget _buildCameraSwitchButton() {
     return IconButton(
+      tooltip: '切换摄像头',
       color: Colors.white,
-      icon: Icon(Icons.switch_camera),
-      iconSize: 32.0,
+      icon: const Icon(Icons.cameraswitch_outlined),
+      iconSize: 26.0,
       onPressed: () async {
         await controller?.flipCamera();
       },
@@ -156,7 +188,8 @@ class _ScanPageState extends State<ScanPage> {
     try {
       final sc = ServerConfig.decode(data.substring(7));
       Timer(Duration(milliseconds: 60), () {
-        showServerSettingsWithValue(sc, gFFI.dialogManager, null);
+        if (!mounted) return;
+        showVioletRelayConfigDialog(context, initialConfig: sc);
       });
     } catch (e) {
       showToast('Invalid QR code');

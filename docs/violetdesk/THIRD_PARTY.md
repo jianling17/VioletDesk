@@ -1,6 +1,10 @@
 # 第三方组件与合规基线
 
-VioletDesk 的源码来自 RustDesk 公开仓库，保留上游版权、贡献者历史和 `LICENSE`。派生版本继续按 AGPL-3.0 提供；公开仓库地址为 <https://github.com/jianling17/VioletDesk>。分发修改后的二进制时，需要同时提供对应的完整源码和构建说明。
+VioletDesk 的源码基于 **RustDesk 1.5.5** 公开仓库修改而来，完整保留上游版权、贡献者历史与根目录 `LICENCE`（GNU AGPL v3）。派生版本继续按 AGPL-3.0 提供，与 RustDesk 官方无隶属或背书关系；公开源码仓库地址为 <https://github.com/jianling17/VioletDesk>。分发修改后的二进制时，须同步提供对应的完整源码与构建说明。
+
+## 修改记录声明（AGPL-3.0 第 5(a) 条）
+
+- **2026-12-25**：独立 Android 包名 `top.v1olet.violetdesk`，移除移动端被控/聊天/语音通话/账号登录外壳及 `RECORD_AUDIO`/无障碍/被控前台服务冗余权限与配置，替换为原创 VioletDesk 图标；新增 VioletDesk 紫罗兰 UI 层（主页、设备页、私有中继配置与端口体检/部署模板、精简设置页）、单设备局域网优先与远程中继自动回退智能路由、连接质量浮标、可自定义左右胶囊侧边栏（支持右侧直达贴边控制抽屉与 Violet 风格更多动作）、触屏/触摸板双模手势、物理方向悬浮鼠键板及自定义悬浮快捷键映射 MVP。
 
 ## 上游运行时依赖清单的来源
 

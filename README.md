@@ -1,121 +1,93 @@
-# VioletDesk · Violet 远程
+# VioletDesk
 
-<p align="center">
-  <strong>UU 远程的移动操控体验 + RustDesk 1.5.5 私有中继二合一</strong><br>
-  <strong>Mobile-first remote desktop combining smooth touch/trackpad UX with RustDesk 1.5.5 self-hosted relay</strong><br><br>
-  <a href="#中文说明">中文说明</a> •
-  <a href="#english">English</a> •
-  <a href="docs/violetdesk/BASELINE.md">构建基线 / Baseline</a> •
-  <a href="docs/violetdesk/ENVIRONMENT.md">开发环境 / Environment</a> •
-  <a href="docs/violetdesk/THIRD_PARTY.md">许可与合规 / License</a>
-</p>
+> [!IMPORTANT]
+> **VioletDesk（基于 RustDesk 1.5.5 的修改版本 / Modified Derivative of RustDesk 1.5.5）**
+>
+> - 本项目基于上游 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk) 开源仓库修改而来，保留上游作者版权与提交历史，继续按 **GNU AGPL-3.0**（见根目录 [LICENCE](LICENCE)）开源发布，**与 RustDesk 官方无隶属、合作或背书关系**。
+> - **源码仓库**：<https://github.com/jianling17/VioletDesk> · **主页**：<https://v1olet.top>
+> - **最近修改日期**：2026-12-25（详见 [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)）
+> - 本软件按“原样（AS IS）”提供，不附带任何明示或默示担保。
 
-> [!CAUTION]
-> **滥用免责声明 / Misuse Disclaimer**  
-> 本项目仅用于合法的远程协作、设备维护与技术研究。严禁将 VioletDesk 用于未经授权的访问、控制、隐私侵犯或其他违法违规行为；由此产生的任何后果由使用者自行承担。  
-> This project is intended strictly for authorized remote access, maintenance, and research. Unauthorized access, control, or privacy invasion is strictly prohibited.
+**VioletDesk** 是一款面向日常办公与跨网远程协作的开源远程桌面客户端（当前重点打磨 Android 纯主控端 + 自建私有中继体验）。核心目标：**在家局域网直连低延迟，出门同一套软件自动无缝切换自建私有中继，手机纯触控也能顺手办公**。
 
 ---
 
-## 中文说明
+## 核心特性（Android v0.1）
 
-### 命名与定位
+### 1. 同网直连 + 私有中继无缝一体
+- **单设备智能路由绑定**：可为同一台电脑绑定「远程 ID + 局域网直连 IP + 备注名」。连接时自动在 450 ms 内轻量探测局域网端口（默认 TCP `21118`），在家直连、出门自动回退远程 ID 走自建私有中继。
+- **零门槛局域网发现**：首页直出「上次连接」一键重连、「同网直连」自动 UDP 广播扫描及手动 IP 直连入口。
+- **私有中继全套工具**：内置暗紫风格「私有中继服务器配置」弹窗（兼容 `hbbs`/`hbbr` 配置串剪贴板一键导入导出、扫码导入）、**端口体检**（TCP 21115–21117 / UDP 21116 / NAT 回环识别）与一键 **Docker Compose 部署模板**。
+- **实时连接质量浮标**：远控画面顶部与抽屉内实时展示 `直连 / 中继`、加密锁标识、RTT 延迟（ms）、FPS、编码器与码率，支持点击展开、拖动位置与开关隐藏。
 
-| 项目 | 说明 |
-| --- | --- |
-| 仓库与工程名 | **VioletDesk**（全端统一品牌名） |
-| Android 中文显示名 | **Violet 远程** |
-| Android 独立包名 | `top.v1olet.violetdesk`（可与原版 RustDesk 共存） |
-| 核心定位 | **在家局域网免账号直连，出门同一套软件自动走私有中继** |
-| 上游源码基线 | [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk)（提交 `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`） |
-| 开源许可证 | **AGPL-3.0**（完整保留上游版权与贡献历史，见 [`LICENSE`](LICENSE)） |
+### 2. 手机纯触控办公体验
+- **触屏直控 / 触摸板指针双模**：
+  - 触摸板指针默认固定线性速度（可选 S 型动态加速），支持 50%–250% 灵敏度微调、单指零延迟轻拍、180 ms 短按拖拽、三指按住拖移与三指左右轻扫切窗（`Alt + Tab`）。
+  - 触屏直控与触摸板统一支持**双指同向滑动自然滚轮 + 惯性**（自动避让系统三指截屏）、**双指反向张合缩放画面**、**锁定画布后强制双指滚动**。
+- **自定义双侧胶囊边栏 + 贴边控制抽屉**：
+  - 左右三条杠把手支持 200 ms 长按上下自由停靠，左右边栏可同时展开、支持在「侧边栏设置」自由分配按键。
+  - 右侧把手默认短按直达贴边窄抽屉（宽 248–296 dp，紧贴点击侧，不遮挡主画面），集成操控切换、文件传输、一键发送剪贴板、画质/比例/编解码切换与 Violet 风格「更多远控动作」。
+- **悬浮鼠键板**：触摸板模式下可选显示可自由拖拽的 `L / R / M` 鼠标键与**物理鼠标方向滚轮条**（带实时滑块跟随与回弹动画），支持双指按住拖移和横竖屏独立布局保存。
+- **自定义悬浮快捷键映射**：内置「日常办公」「终端与代码」「文档与演示」三套预设，与双侧边栏/悬浮鼠键共存，支持自由增删按键、长按拖拽、屏幕比例归一化 JSON 导入导出及离场/切后台自动释放防卡键。
+- **手机 / 平板自适应屏幕方向**：手机端进软件默认竖屏、进入远控默认横屏（支持横屏/竖屏/自动旋转切换）；平板端全程自适应。
 
-### 四大核心方向
+### 3. 极简纯主控设计与离线定位
+- 独立 Android 包名 `top.v1olet.violetdesk`，可与原版 RustDesk 并存安装。
+- 彻底精简移动端用不到的账号登录、云端地址簿、被控端后台驻留、聊天与语音通话模块，并移除无障碍服务、悬浮窗被控与 `RECORD_AUDIO` 等多余权限。
 
-VioletDesk 保留 RustDesk 成熟稳定的 Rust 核心引擎（FFI、编解码、打洞与私有中继），聚焦日常办公与跨网移动远控体验：
+---
 
-1. **同一套软件无感衔接**：在家同一 Wi‑Fi 下免账号自动发现局域网直连，出门切蜂窝网络自动走自建私有中继，无需在不同软件之间来回切换。
-2. **零套娃配置与自建体检**：内置一键配置串导入/扫码导入、自建中继端口体检（TCP 21115–21117 / UDP 21116 与 NAT 回环识别）以及一键生成 `docker-compose.yml` 与防火墙放行模板。
-3. **手机纯触控高效办公**：独立深空灰 + 紫罗兰移动 UI、左右自动收起胶囊边栏、类 macOS / UU 远程触控板（S 型加速、三指拖移、自然滚动惯性、双指缩放平移、三指横扫切窗）与全生命周期修饰键安全释放。
-4. **虚拟屏断开必回滚（规划中）**：后续在 Windows 端实现按手机比例拉起虚拟屏、DPI 缩放自动还原及崩溃/断连防黑屏保护。
+## 路线图
 
-### 开发进展与分支结构
+- [x] **Slice 1**：独立包名、VioletDesk 全面 UI 接管、局域网扫描与修饰键安全释放
+- [x] **Slice 2**：私有中继配置与端口体检、Docker Compose 部署模板、同设备局域网/中继智能路由与连接状态浮标
+- [x] **Slice 3**：触屏/触摸板双指手势、贴边控制抽屉、物理方向悬浮鼠键板与自定义悬浮快捷键映射 MVP
+- [ ] **Slice 4（规划中）**：Windows 被控端按手机比例拉起虚拟屏、DPI 缩放保存/还原与异常断开防永久黑屏回滚
 
-| 分支 | 用途与当前进展 |
-| --- | --- |
-| `main` | VioletDesk 基线分支：构建记录、环境检查脚本、合规文档与项目说明 |
-| [`feat/android-capsule-sidebar`](../../tree/feat/android-capsule-sidebar) | **当前主力开发分支**：已完成 Android 全量 Violet UI 接管、UU 远程/macOS 触控板手势、切片 1（局域网主动发现 + IP 直连 + 修饰键安全释放 + 触觉反馈）与切片 2（首页直出同网发现 + 自建中继端口体检与一键 Docker Compose 模板） |
-| `upstream-sync` | 同步上游 RustDesk `1.5.5` 源码（`c8fcee54f`），保持只读跟踪 |
+---
 
-### 文档导航
+## 开发与增量构建说明
 
-- [构建基线记录 (`BASELINE.md`)](docs/violetdesk/BASELINE.md)：Windows x64 与 Android `arm64-v8a` 基线构建结果、体积与 SHA-256 校验。
-- [开发环境与工具链 (`ENVIRONMENT.md`)](docs/violetdesk/ENVIRONMENT.md)：固定版本依赖与 Windows 主机交叉构建说明。
-- [测试与验收计划 (`TEST-PLAN.md`)](docs/violetdesk/TEST-PLAN.md)：真机、网络与中继验收清单（配置示例见 [`test-relay.env.example`](docs/violetdesk/test-relay.env.example)）。
-- [第三方组件与合规基线 (`THIRD_PARTY.md`)](docs/violetdesk/THIRD_PARTY.md)：依赖锁文件依据、AGPL-3.0 义务及敏感信息隔离规范。
-- 上游 RustDesk 原始中文说明：[`docs/README-ZH.md`](docs/README-ZH.md)
+详细工具链与环境校验请参考：
+- [docs/violetdesk/ENVIRONMENT.md](docs/violetdesk/ENVIRONMENT.md)
+- [docs/violetdesk/BASELINE.md](docs/violetdesk/BASELINE.md)
+- [docs/violetdesk/TEST-PLAN.md](docs/violetdesk/TEST-PLAN.md)
+- [docs/violetdesk/THIRD_PARTY.md](docs/violetdesk/THIRD_PARTY.md)
 
-### 环境检查与构建指引
+### Android 纯 Flutter 增量构建（复用已编译的 Rust `.so`）
 
-在 Windows PowerShell 中检查本机工具链（具体参数与依赖安装详见 [`ENVIRONMENT.md`](docs/violetdesk/ENVIRONMENT.md) 和 [`BASELINE.md`](docs/violetdesk/BASELINE.md)）：
+当仅修改 `flutter/` 下的 Dart/UI 代码时，无需重跑 Rust Cargo 交叉编译，直接增量构建 `arm64-v8a` APK：
 
 ```powershell
-# 仅检查工具链
-.\scripts\violetdesk\check-environment.ps1 -SkipDependencies
-
-# Windows x64 可移植版基线构建
-.\.venv\Scripts\python.exe .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
-
-# Android arm64-v8a 调试包增量构建（复用已编好的 jniLibs .so）
 cd flutter
+flutter analyze --no-fatal-infos
+flutter test test/violet_*.dart test/android_*_test.dart test/capsule_sidebar_test.dart
 flutter build apk --debug --target-platform android-arm64 --split-per-abi
 ```
 
-### 合规与隐私说明
-
-- 本仓库不保存真实服务器 IP、域名、密钥、账号密码或签名证书。
-- 分发修改后的二进制文件时，请严格遵循 AGPL-3.0 条款，同步提供对应源码与构建说明。
-
 ---
 
-## English
+<details>
+<summary>上游 RustDesk 1.5.5 架构与完整源码构建参考（Upstream Reference）</summary>
 
-### Overview & Naming
+### File Structure
 
-**VioletDesk** (Chinese mobile display name: **Violet 远程**) is a cross-platform remote desktop fork based on **[RustDesk 1.5.5](https://github.com/rustdesk/rustdesk)** (`c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`).
+- **`libs/hbb_common`**: config, tcp/udp wrapper, and shared protocol utilities
+- **`libs/base`**: protobuf, file transfer fs helpers, keyboard and platform utilities
+- **`libs/scrap`**: screen capture and video codecs
+- **`libs/enigo`**: platform specific keyboard/mouse control
+- **`libs/clipboard`**: file copy and paste implementation for Windows, Linux, macOS
+- **`src/server`**: audio/clipboard/input/video services, and network connections
+- **`src/client.rs`**: start a peer connection
+- **`src/rendezvous_mediator.rs`**: communicate with `hbbs`/`hbbr` rendezvous/relay servers
+- **`src/platform`**: platform specific code
+- **`flutter`**: Flutter UI for desktop and mobile (VioletDesk customization lives mainly under `flutter/lib/violet/` and `flutter/lib/mobile/`)
 
-- **Brand / Repository**: `VioletDesk` (unified across desktop and mobile)
-- **Android Chinese Display Name**: `Violet 远程`
-- **Android Package ID**: `top.v1olet.violetdesk` (coexists cleanly with upstream RustDesk)
-- **License**: **AGPL-3.0** — upstream copyrights, commit history, and [`LICENSE`](LICENSE) are preserved.
+### Raw Rust + vcpkg Build Steps
 
-### Product Focus
+- Prepare Rust toolchain, C++ build tools, and [vcpkg](https://github.com/microsoft/vcpkg) (`VCPKG_ROOT`):
+  - Windows: `vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static`
+  - Linux/macOS: `vcpkg install libvpx libyuv opus aom`
+- Build with Flutter + Cargo following [upstream build docs](https://rustdesk.com/docs/en/dev/build/).
 
-VioletDesk pairs RustDesk's proven Rust core (codecs, P2P punching, and self-hosted relay) with a redesigned mobile control experience:
-
-1. **One App for Home & Away**: zero-account LAN discovery and direct IP connections on home Wi‑Fi, seamlessly falling back to your self-hosted private relay on cellular networks.
-2. **Zero-Friction Self-Hosted Relay Setup**: built-in clipboard/QR config import, port health check (`TCP 21115–21117` / `UDP 21116`), NAT hairpin/loopback diagnostics, and one-tap `docker-compose.yml` + firewall templates.
-3. **Touch-First Mobile Productivity**: dark slate + violet UI takeover, collapsible dual capsule sidebars, macOS/UU-style trackpad (S-curve acceleration, three-finger drag, natural scroll momentum, pinch-to-zoom, three-finger swipe `Alt+Tab`), and lifecycle-safe modifier key release.
-4. **Safe Virtual Display Rollback *(Planned)***: aspect-ratio-matched Windows virtual display with DPI restoration and disconnect/crash rollback safety.
-
-### Branch Layout
-
-- `main`: reproducible RustDesk 1.5.5 baseline, VioletDesk docs, and environment check scripts.
-- [`feat/android-capsule-sidebar`](../../tree/feat/android-capsule-sidebar): active Android development branch containing the full Violet UI takeover, trackpad & capsule sidebars, LAN discovery, modifier safety, and relay diagnostics + Docker templates.
-- `upstream-sync`: clean mirror of upstream RustDesk `1.5.5` (`c8fcee54f`).
-
-### Documentation
-
-- [`docs/violetdesk/BASELINE.md`](docs/violetdesk/BASELINE.md) — Windows x64 & Android `arm64-v8a` baseline build logs and SHA-256 hashes.
-- [`docs/violetdesk/ENVIRONMENT.md`](docs/violetdesk/ENVIRONMENT.md) — Pinned toolchains and cross-compilation notes.
-- [`docs/violetdesk/TEST-PLAN.md`](docs/violetdesk/TEST-PLAN.md) — Device and relay validation checklist.
-- [`docs/violetdesk/THIRD_PARTY.md`](docs/violetdesk/THIRD_PARTY.md) — Dependency sources, AGPL-3.0 compliance, and secrets policy.
-- Original upstream README (EN / ZH): [`docs/README-ZH.md`](docs/README-ZH.md) | [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk)
-
-### Quick Environment Check
-
-```powershell
-.\scripts\violetdesk\check-environment.ps1 -SkipDependencies
-```
-
-See [`docs/violetdesk/BASELINE.md`](docs/violetdesk/BASELINE.md) for full Windows and Android build instructions.
+</details>

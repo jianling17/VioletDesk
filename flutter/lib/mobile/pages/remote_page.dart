@@ -5,6 +5,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/android_touch_mode_region.dart';
+import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
+import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
+import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
+import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
+import 'package:flutter_hbb/violet/widgets/violet_connection_hud.dart';
+import 'package:flutter_hbb/violet/widgets/violet_floating_mouse_buttons.dart';
+import 'package:flutter_hbb/violet/widgets/violet_key_mapping_layer.dart';
+import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
@@ -91,10 +100,33 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
+  bool _showVioletShortcutBar = false;
+  late bool _showConnectionHud =
+      bind.mainGetLocalOption(key: kKeyVioletShowConnectionHud) != 'N';
+  late bool _keyMappingEnabled =
+      bind.mainGetLocalOption(key: kKeyVioletKeyMappingEnabled) == 'Y';
+  bool _keyMappingEditMode = false;
+  VioletKeyMappingConfig _keyMappingConfig = VioletKeyMappingStore.load();
+  final GlobalKey<VioletKeyMappingLayerState> _keyMappingLayerKey =
+      GlobalKey<VioletKeyMappingLayerState>();
+  late bool _showVioletMouseButtons =
+      bind.mainGetLocalOption(key: kKeyVioletShowMouseButtons) == 'Y';
+  bool _mouseButtonsEditMode = false;
+  VioletMouseButtonsLayout _mouseButtonsLayout =
+      VioletMouseButtonsLayout.defaults();
+  Orientation? _mouseButtonsLoadedOrientation;
+  late VioletRemoteOrientationMode _orientationMode =
+      VioletOrientationController.instance.defaultRemoteMode;
+  VioletSidebarConfig _sidebarConfig = VioletSidebarConfigStore.load();
+  CapsuleSidebarEdge? _lastSidebarTapEdge;
+  Offset? _lastSidebarTapOrigin;
+  final VioletShortcutController _violetShortcutController =
+      VioletShortcutController();
   String _value = '';
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
+  final List<Timer> _immersiveTimers = [];
 
   final _blockableOverlayState = BlockableOverlayState();
 
@@ -122,6 +154,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (isAndroid || isIOS) {
+      unawaited(
+        VioletOrientationController.instance.applyRemoteMode(_orientationMode),
+      );
+    }
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -131,7 +168,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       forceRelay: widget.forceRelay,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+      _restoreImmersiveSystemUi();
       gFFI.dialogManager
           .showLoading(translate('Connecting...'), onCancel: closeConnection);
     });
@@ -163,7 +200,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         // Mobile has no DesktopTabController, so tab-switch shortcuts will
         // log a no-handler debug line if a user binds one.
         registerSessionShortcutActions(gFFI);
-        _registerMobileChatShortcut();
+        if (!_useCapsuleSidebar) {
+          _registerMobileChatShortcut();
+        }
         registerToolbarShortcuts(context, widget.id, gFFI);
       }
     });
@@ -186,8 +225,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    if (isAndroid || isIOS) {
+      unawaited(
+        VioletOrientationController.instance.applyAppDefaultOrientation(),
+      );
+    }
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_releaseAllVioletModifiers());
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -198,6 +243,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     unawaited(bind.sessionClose(sessionId: sessionId));
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
+    _violetShortcutController.dispose();
     gFFI.dialogManager.hideMobileActionsOverlay(store: false);
     gFFI.inputModel.listenToMouse(false);
     gFFI.imageModel.disposeImage();
@@ -211,6 +257,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     await gFFI.close();
     _timer?.cancel();
     _iosKeyboardWorkaroundTimer?.cancel();
+    _cancelImmersiveTimers();
     gFFI.dialogManager.dismissAll();
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
         overlays: SystemUiOverlay.values);
@@ -223,10 +270,89 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     gFFI.chatModel.onVoiceCallClosed("End connection");
   }
 
+  Future<void> _sendVioletKey({
+    required String name,
+    bool down = false,
+    bool press = true,
+    bool alt = false,
+    bool ctrl = false,
+    bool shift = false,
+    bool command = false,
+  }) =>
+      sendVioletKeyToFfi(
+        gFFI,
+        name: name,
+        down: down,
+        press: press,
+        alt: alt,
+        ctrl: ctrl,
+        shift: shift,
+        command: command,
+      );
+
+  Future<void> _releaseAllVioletModifiers({bool notify = false}) async {
+    await _keyMappingLayerKey.currentState?.releaseAllHeldKeys();
+    if (!_violetShortcutController.hasLockedModifiers) return;
+    final released = await _violetShortcutController.releaseAll(_sendVioletKey);
+    if (notify && released.isNotEmpty && mounted) {
+      showToast('已自动松开 ${released.join(' + ')}');
+    }
+  }
+
+  void _cancelImmersiveTimers() {
+    for (final t in _immersiveTimers) {
+      t.cancel();
+    }
+    _immersiveTimers.clear();
+  }
+
+  /// Android 11+ / HyperOS 在软键盘退场后经常残留顶部状态栏，
+  /// 使用 immersiveSticky 并在退场动画窗口内多次补调以可靠恢复全屏。
+  void _restoreImmersiveSystemUi() {
+    _cancelImmersiveTimers();
+    if (_useCapsuleSidebar) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      for (final delay in const [
+        Duration(milliseconds: 120),
+        Duration(milliseconds: 350),
+      ]) {
+        _immersiveTimers.add(Timer(delay, () {
+          if (!mounted || _isMobileKeyboardVisible) return;
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        }));
+      }
+    } else {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+    }
+  }
+
+  void _dismissSoftKeyboard() {
+    _timer?.cancel();
+    _showEdit = false;
+    _mobileFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod('TextInput.hide'));
+    if (gFFI.chatModel.chatWindowOverlayEntry == null &&
+        gFFI.ffiModel.pi.version.isNotEmpty) {
+      gFFI.invokeMethod("enable_soft_keyboard", false);
+    }
+    _physicalFocusNode.requestFocus();
+    _restoreImmersiveSystemUi();
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+      if (!_isMobileKeyboardVisible) {
+        _restoreImmersiveSystemUi();
+      }
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_releaseAllVioletModifiers());
     }
   }
 
@@ -285,12 +411,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void onSoftKeyboardChanged(bool visible) {
     if (!visible) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+      if (_useCapsuleSidebar) {
+        _showEdit = false;
+        _mobileFocusNode.unfocus();
+        FocusManager.instance.primaryFocus?.unfocus();
+        unawaited(SystemChannels.textInput.invokeMethod('TextInput.hide'));
+        _physicalFocusNode.requestFocus();
+      }
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
       if (gFFI.chatModel.chatWindowOverlayEntry == null &&
           gFFI.ffiModel.pi.version.isNotEmpty) {
         gFFI.invokeMethod("enable_soft_keyboard", false);
       }
+      _restoreImmersiveSystemUi();
 
       // Workaround for iOS: physical keyboard input fails after virtual keyboard is hidden
       // https://github.com/flutter/flutter/issues/39900
@@ -311,13 +444,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _iosKeyboardWorkaroundTimer = null;
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted) return;
+        _cancelImmersiveTimers();
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
         _mobileFocusNode.requestFocus();
       });
     }
     // update for Scaffold
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _handleIOSSoftKeyboardInput(String newValue) {
@@ -462,6 +597,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   void _openKeyboardUnlocked() {
+    unawaited(_releaseAllVioletModifiers(notify: true));
     inputModel.keyboardInputAllowed = true;
     gFFI.invokeMethod("enable_soft_keyboard", true);
     // destroy first, so that our _value trick can work
@@ -470,11 +606,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     setState(() => _showEdit = false);
     _timer?.cancel();
     _timer = Timer(kMobileDelaySoftKeyboard, () {
+      if (!mounted) return;
       // show now, and sleep a while to requestFocus to
       // make sure edit ready, so that keyboard won't show/hide/show/hide happen
       setState(() => _showEdit = true);
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
+        if (!mounted) return;
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
         _mobileFocusNode.requestFocus();
@@ -482,20 +620,390 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     });
   }
 
-  Widget _bottomWidget() => _showGestureHelp
-      ? getGestureHelp()
-      : (_showBar && gFFI.ffiModel.pi.displays.isNotEmpty
-          ? getBottomAppBar()
-          : Offstage());
+  bool get _useCapsuleSidebar => isAndroid;
+
+  bool get _useTrackpadInput => isAndroid && !gFFI.ffiModel.touchMode;
+
+  bool get _isMobileKeyboardVisible {
+    final chatKeyboardRequested = gFFI.chatModel.softKeyboardRequested.value;
+    return keyboardVisibilityController.isVisible &&
+        (_showEdit || chatKeyboardRequested);
+  }
+
+  Widget _bottomWidget() {
+    if (_showGestureHelp) return getGestureHelp();
+    if (!_useCapsuleSidebar &&
+        _showBar &&
+        gFFI.ffiModel.pi.displays.isNotEmpty) {
+      return getBottomAppBar();
+    }
+    return Offstage();
+  }
+
+  void _toggleAndroidControlMode(FfiModel ffiModel) {
+    HapticFeedback.selectionClick();
+    unawaited(_releaseAllVioletModifiers(notify: true));
+    final enterTouchMode = !ffiModel.touchMode;
+    if (inputModel.relativeMouseMode.value) {
+      inputModel.setRelativeMouseMode(false);
+    }
+    ffiModel.setTouchMode(enterTouchMode);
+    bind.mainSetLocalOption(
+      key: kOptionTouchMode,
+      value: enterTouchMode ? 'Y' : 'N',
+    );
+    if (mounted) {
+      setState(() {
+        _showGestureHelp = false;
+        if (enterTouchMode) {
+          _mouseButtonsEditMode = false;
+        }
+      });
+    }
+    showToast(translate(enterTouchMode ? 'Touch mode' : 'Mouse mode'));
+  }
+
+  void _setRemoteOrientationMode(VioletRemoteOrientationMode next) {
+    HapticFeedback.selectionClick();
+    if (mounted) {
+      setState(() => _orientationMode = next);
+    } else {
+      _orientationMode = next;
+    }
+    unawaited(VioletOrientationController.instance.applyRemoteMode(next));
+    showToast(next.toastMessage);
+  }
+
+  void _cycleRemoteOrientationMode() {
+    _setRemoteOrientationMode(_orientationMode.next);
+  }
+
+  void _updateSidebarConfig(VioletSidebarConfig next) {
+    if (mounted) {
+      setState(() => _sidebarConfig = next);
+    } else {
+      _sidebarConfig = next;
+    }
+    unawaited(VioletSidebarConfigStore.save(next));
+  }
+
+  CapsuleSidebarEdge get _resolvedPanelAnchorEdge {
+    if (_lastSidebarTapEdge != null) return _lastSidebarTapEdge!;
+    final inLeft =
+        _sidebarConfig.leftActions.contains(VioletSidebarActionId.panel);
+    final inRight =
+        _sidebarConfig.rightActions.contains(VioletSidebarActionId.panel);
+    if (inLeft && !inRight) return CapsuleSidebarEdge.left;
+    return CapsuleSidebarEdge.right;
+  }
+
+  void _openSidebarSettings() {
+    showVioletSidebarSettingsSheet(
+      context,
+      initialConfig: _sidebarConfig,
+      anchorEdge: _resolvedPanelAnchorEdge,
+      onChanged: _updateSidebarConfig,
+    );
+  }
+
+  void _syncMouseButtonsLayoutFor(Orientation orientation) {
+    if (_mouseButtonsLoadedOrientation == orientation) return;
+    _mouseButtonsLoadedOrientation = orientation;
+    _mouseButtonsLayout = VioletMouseButtonsStore.load(orientation);
+  }
+
+  void _updateMouseButtonsLayout(VioletMouseButtonsLayout next) {
+    final orientation =
+        _mouseButtonsLoadedOrientation ?? _currentOrientation ?? Orientation.landscape;
+    if (mounted) {
+      setState(() => _mouseButtonsLayout = next);
+    } else {
+      _mouseButtonsLayout = next;
+    }
+    unawaited(VioletMouseButtonsStore.save(orientation, next));
+  }
+
+  void _resetMouseButtonsLayout() {
+    _updateMouseButtonsLayout(VioletMouseButtonsLayout.defaults());
+  }
+
+  void _updateKeyMappingConfig(VioletKeyMappingConfig next) {
+    if (mounted) {
+      setState(() => _keyMappingConfig = next);
+    } else {
+      _keyMappingConfig = next;
+    }
+    unawaited(VioletKeyMappingStore.save(next));
+  }
+
+  void _openFileTransferSession() {
+    final connToken = bind.sessionGetConnToken(sessionId: gFFI.sessionId);
+    connect(
+      context,
+      widget.id,
+      loginMethod: bind.sessionGetCommonSync(
+              sessionId: gFFI.sessionId, key: 'login_method', param: '') ??
+          '',
+      isFileTransfer: true,
+      connToken: connToken,
+    );
+  }
+
+  Future<void> _sendClipboardToRemote() async {
+    if (gFFI.ffiModel.viewOnly || !gFFI.inputModel.keyboardPerm) {
+      showToast('当前会话无键盘输入权限');
+      return;
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (text.isEmpty) {
+      showToast('手机剪贴板为空');
+      return;
+    }
+    bind.sessionInputString(sessionId: sessionId, value: text);
+    showToast('已将剪贴板内容输入远端');
+  }
+
+  void _openVioletControlSheet(FfiModel ffiModel) {
+    setState(() => _showEdit = false);
+    showVioletRemoteControlSheet(
+      context,
+      peerId: widget.id,
+      ffi: gFFI,
+      shortcutBarVisible: _showVioletShortcutBar,
+      orientationMode: _orientationMode,
+      anchorEdge: _resolvedPanelAnchorEdge,
+      revealOrigin: _lastSidebarTapOrigin,
+      showMouseButtons: _showVioletMouseButtons,
+      onToggleShowMouseButtons: (next) {
+        if (mounted) {
+          setState(() {
+            _showVioletMouseButtons = next;
+            if (!next) _mouseButtonsEditMode = false;
+          });
+        }
+      },
+      onEditMouseButtons: () {
+        if (mounted) {
+          setState(() {
+            _showVioletMouseButtons = true;
+            _mouseButtonsEditMode = true;
+            _keyMappingEditMode = false;
+          });
+        }
+      },
+      onResetMouseButtons: _resetMouseButtonsLayout,
+      showConnectionHud: _showConnectionHud,
+      onToggleConnectionHud: (next) {
+        if (mounted) {
+          setState(() => _showConnectionHud = next);
+        }
+      },
+      keyMappingEnabled: _keyMappingEnabled,
+      keyMappingConfig: _keyMappingConfig,
+      onToggleKeyMapping: (next) {
+        if (mounted) {
+          setState(() {
+            _keyMappingEnabled = next;
+            if (!next) _keyMappingEditMode = false;
+          });
+        }
+      },
+      onSelectKeyMappingProfile: (profileId) {
+        _updateKeyMappingConfig(_keyMappingConfig.withActiveProfile(profileId));
+      },
+      onEditKeyMapping: () {
+        if (mounted) {
+          setState(() {
+            _keyMappingEnabled = true;
+            _keyMappingEditMode = true;
+            _mouseButtonsEditMode = false;
+          });
+        }
+      },
+      onOpenKeyMappingJson: () async {
+        final imported = await showVioletKeyMapJsonDialog(
+          context,
+          profile: _keyMappingConfig.activeProfile,
+        );
+        if (!mounted || imported == null) return;
+        _updateKeyMappingConfig(_keyMappingConfig.upsertProfile(imported));
+        setState(() => _keyMappingEnabled = true);
+      },
+      onOpenFileTransfer: _openFileTransferSession,
+      onSendClipboardText: () => unawaited(_sendClipboardToRemote()),
+      onOpenMoreActions: () => showVioletMoreActionsSheet(
+        context,
+        peerId: widget.id,
+        ffi: gFFI,
+        onOpenFileTransfer: _openFileTransferSession,
+        onSendClipboardText: () => unawaited(_sendClipboardToRemote()),
+      ),
+      onChangeOrientationMode: _setRemoteOrientationMode,
+      onOpenSidebarSettings: _openSidebarSettings,
+      lockedModifierLabels: _violetShortcutController.lockedLabels,
+      onReleaseAllKeys: () =>
+          unawaited(_releaseAllVioletModifiers(notify: true)),
+      onToggleControlMode: () => _toggleAndroidControlMode(ffiModel),
+      onToggleShortcutBar: () {
+        final next = !_showVioletShortcutBar;
+        if (!next) {
+          unawaited(_releaseAllVioletModifiers(notify: true));
+        }
+        setState(() {
+          _showEdit = false;
+          _showVioletShortcutBar = next;
+        });
+      },
+      onOpenKeyboard: () {
+        unawaited(_releaseAllVioletModifiers(notify: true));
+        setState(() => _showVioletShortcutBar = false);
+        openKeyboard();
+      },
+      onDisconnect: () {
+        unawaited(_releaseAllVioletModifiers());
+        clientClose(sessionId, gFFI);
+      },
+      onOpenLegacyActions: () => showActions(widget.id),
+    );
+  }
+
+  CapsuleSidebarAction? _buildSidebarAction(
+    VioletSidebarActionId id,
+    FfiModel ffiModel,
+  ) {
+    final canControl = !ffiModel.viewOnly && ffiModel.keyboard;
+    switch (id) {
+      case VioletSidebarActionId.close:
+        return CapsuleSidebarAction(
+          icon: Icons.close,
+          label: '断开连接',
+          caption: '断开',
+          foregroundColor: const Color(0xFFFF9A9A),
+          onPressed: () => clientClose(sessionId, gFFI),
+        );
+      case VioletSidebarActionId.panel:
+        if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) ==
+            'Y') {
+          return null;
+        }
+        return CapsuleSidebarAction(
+          icon: Icons.tune_rounded,
+          label: '控制面板',
+          caption: '面板',
+          onPressed: () => _openVioletControlSheet(ffiModel),
+        );
+      case VioletSidebarActionId.keyboard:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.keyboard,
+          label: '系统键盘',
+          caption: '键盘',
+          onPressed: () {
+            setState(() => _showVioletShortcutBar = false);
+            openKeyboard();
+          },
+        );
+      case VioletSidebarActionId.controlMode:
+        if (!canControl) return null;
+        final modeLabel = ffiModel.touchMode ? '触屏' : '触控板';
+        return CapsuleSidebarAction(
+          icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
+          label: modeLabel,
+          caption: modeLabel,
+          selected: true,
+          onPressed: () => _toggleAndroidControlMode(ffiModel),
+        );
+      case VioletSidebarActionId.resetZoom:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.fit_screen_rounded,
+          label: '还原缩放',
+          caption: '还原',
+          onPressed: () => gFFI.canvasModel.reset(),
+        );
+      case VioletSidebarActionId.shortcuts:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.keyboard_command_key_rounded,
+          label: '组合键',
+          caption: '组合键',
+          selected: _showVioletShortcutBar,
+          onPressed: () {
+            final next = !_showVioletShortcutBar;
+            if (!next) {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+            }
+            setState(() {
+              _showEdit = false;
+              _showVioletShortcutBar = next;
+            });
+          },
+        );
+      case VioletSidebarActionId.gestureGuide:
+        if (!canControl) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.help_outline_rounded,
+          label: '手势指南',
+          caption: '手势',
+          onPressed: () => showVioletGestureGuideDialog(context),
+        );
+      case VioletSidebarActionId.orientation:
+        return CapsuleSidebarAction(
+          icon: _orientationMode.icon,
+          label: '屏幕方向：${_orientationMode.label}',
+          caption: _orientationMode.shortLabel,
+          selected: _orientationMode == VioletRemoteOrientationMode.auto,
+          onPressed: _cycleRemoteOrientationMode,
+        );
+      case VioletSidebarActionId.mobileActions:
+        if (!canControl || !ffiModel.isPeerAndroid) return null;
+        return CapsuleSidebarAction(
+          icon: Icons.build,
+          label: translate('Mobile Actions'),
+          caption: '安卓键',
+          onPressed: () =>
+              gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI),
+        );
+      case VioletSidebarActionId.more:
+        return CapsuleSidebarAction(
+          icon: Icons.more_vert,
+          label: '更多控制',
+          caption: '更多',
+          onPressed: () => _openVioletControlSheet(ffiModel),
+        );
+    }
+  }
+
+  List<CapsuleSidebarAction> _resolveSidebarActions(
+    List<VioletSidebarActionId> ids,
+    FfiModel ffiModel,
+  ) {
+    final result = <CapsuleSidebarAction>[];
+    for (final id in ids) {
+      final action = _buildSidebarAction(id, ffiModel);
+      if (action != null) result.add(action);
+    }
+    return result;
+  }
+
+  List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) =>
+      _resolveSidebarActions(_sidebarConfig.leftActions, ffiModel);
+
+  List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) =>
+      _resolveSidebarActions(_sidebarConfig.rightActions, ffiModel);
 
   @override
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    final showActionButton = _showGestureHelp ||
+        (!_useCapsuleSidebar && keyboardIsVisible) ||
+        (!_useCapsuleSidebar && !_showBar);
 
     return WillPopScope(
       onWillPop: () async {
+        unawaited(_releaseAllVioletModifiers());
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -516,32 +1024,31 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   ),
                   backgroundColor: MyTheme.accent,
                   onPressed: () {
-                    setState(() {
-                      if (keyboardIsVisible) {
-                        _showEdit = false;
-                        gFFI.invokeMethod("enable_soft_keyboard", false);
-                        _mobileFocusNode.unfocus();
-                        _physicalFocusNode.requestFocus();
-                      } else if (_showGestureHelp) {
-                        _showGestureHelp = false;
-                      } else {
-                        _showBar = !_showBar;
-                      }
-                    });
+                    if (keyboardIsVisible) {
+                      _dismissSoftKeyboard();
+                    } else if (_showGestureHelp) {
+                      setState(() => _showGestureHelp = false);
+                    } else {
+                      setState(() => _showBar = !_showBar);
+                    }
                   }),
           bottomNavigationBar: Obx(() => Stack(
                 alignment: Alignment.bottomCenter,
                 children: [
                   gFFI.ffiModel.pi.isSet.isTrue &&
                           gFFI.ffiModel.waitForFirstImage.isTrue
-                      ? emptyOverlay(MyTheme.canvasColor)
+                      ? (_useCapsuleSidebar
+                          ? Offstage()
+                          : emptyOverlay(MyTheme.canvasColor))
                       : () {
                           gFFI.ffiModel.tryShowAndroidActionsOverlay();
                           return Offstage();
                         }(),
                   _bottomWidget(),
                   gFFI.ffiModel.pi.isSet.isFalse
-                      ? emptyOverlay(MyTheme.canvasColor)
+                      ? (_useCapsuleSidebar
+                          ? Offstage()
+                          : emptyOverlay(MyTheme.canvasColor))
                       : Offstage(),
                 ],
               )),
@@ -556,6 +1063,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         : SafeArea(
                             child:
                                 OrientationBuilder(builder: (ctx, orientation) {
+                              _syncMouseButtonsLayoutFor(orientation);
                               if (_currentOrientation != orientation) {
                                 Timer(const Duration(milliseconds: 200), () {
                                   gFFI.dialogManager
@@ -569,10 +1077,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 child: withKeyHelpTools(
                                     inputModel.isPhysicalMouse.value
                                         ? getBodyForMobile()
-                                        : RawTouchGestureDetectorRegion(
-                                            child: getBodyForMobile(),
-                                            ffi: gFFI,
-                                          )),
+                                        : _useTrackpadInput
+                                            ? AndroidTrackpadRegion(
+                                                sink: FfiTrackpadInputSink(gFFI),
+                                                onHaptic: defaultTrackpadHaptic,
+                                                child: getBodyForMobile(),
+                                              )
+                                            : (isAndroid &&
+                                                    !gFFI.ffiModel.isPeerAndroid)
+                                                ? AndroidTouchModeRegion(
+                                                    sink: FfiTouchModeInputSink(
+                                                        gFFI),
+                                                    onHaptic:
+                                                        defaultTouchModeHaptic,
+                                                    child: getBodyForMobile(),
+                                                  )
+                                                : RawTouchGestureDetectorRegion(
+                                                    child: getBodyForMobile(),
+                                                    ffi: gFFI,
+                                                  )),
                               );
                             }),
                           ),
@@ -719,19 +1242,164 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // stack. The mouse-mode virtual mouse stays inside the region: see getBodyForMobile.
   Widget withKeyHelpTools(Widget body) => Stack(children: [
         Positioned.fill(child: body),
-        Obx(() {
-          final chatKeyboardRequested =
-              gFFI.chatModel.softKeyboardRequested.value;
-          return KeyHelpTools(
-              keyboardIsVisible: keyboardVisibilityController.isVisible &&
-                  (_showEdit || chatKeyboardRequested),
-              showGestureHelp: _showGestureHelp);
-        }),
+        if (!_useCapsuleSidebar)
+          Obx(() {
+            final chatKeyboardRequested =
+                gFFI.chatModel.softKeyboardRequested.value;
+            return KeyHelpTools(
+                keyboardIsVisible: keyboardVisibilityController.isVisible &&
+                    (_showEdit || chatKeyboardRequested),
+                showGestureHelp: _showGestureHelp);
+          }),
+        if (_useCapsuleSidebar && _isMobileKeyboardVisible)
+          Positioned.fill(
+            child: Listener(
+              key: const ValueKey('violet-keyboard-dismiss-layer'),
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _dismissSoftKeyboard(),
+            ),
+          ),
         if (showCursorPaint) CursorPaint(widget.id),
         if (gFFI.ffiModel.touchMode)
           FloatingMouse(
             ffi: gFFI,
           ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+              final visible = _showConnectionHud &&
+                  hasDisplays &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp &&
+                  !_keyMappingEditMode &&
+                  !_mouseButtonsEditMode;
+              return VioletConnectionHud(
+                visible: visible,
+                peerId: widget.id,
+                ffi: gFFI,
+                onHide: () async {
+                  await bind.mainSetLocalOption(
+                    key: kKeyVioletShowConnectionHud,
+                    value: 'N',
+                  );
+                  if (mounted) setState(() => _showConnectionHud = false);
+                },
+              );
+            }),
+          ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+              final visible = _keyMappingEnabled &&
+                  hasDisplays &&
+                  !ffiModel.viewOnly &&
+                  ffiModel.keyboard &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp;
+              return VioletKeyMappingLayer(
+                key: _keyMappingLayerKey,
+                visible: visible,
+                editMode: _keyMappingEditMode,
+                config: _keyMappingConfig,
+                onSendKey: _sendVioletKey,
+                onConfigChanged: _updateKeyMappingConfig,
+                onExitEditMode: () {
+                  if (mounted) setState(() => _keyMappingEditMode = false);
+                },
+              );
+            }),
+          ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
+              // 无条件读取 RxList，避免开关为 false 时短路触发 GetX Obx 异常
+              final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+              final visible = _useTrackpadInput &&
+                  _showVioletMouseButtons &&
+                  !ffiModel.isPeerAndroid &&
+                  hasDisplays &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp;
+              return VioletFloatingMouseButtonsLayer(
+                visible: visible,
+                editMode: _mouseButtonsEditMode,
+                sink: FfiMouseButtonsInputSink(gFFI),
+                layout: _mouseButtonsLayout,
+                onLayoutChanged: _updateMouseButtonsLayout,
+                onResetLayout: _resetMouseButtonsLayout,
+                onExitEditMode: () {
+                  if (mounted) setState(() => _mouseButtonsEditMode = false);
+                },
+              );
+            }),
+          ),
+        Positioned.fill(
+          child: Obx(() {
+            final ffiModel = gFFI.ffiModel;
+            final hasDisplays = ffiModel.pi.displays.isNotEmpty;
+            final visible = _useCapsuleSidebar &&
+                hasDisplays &&
+                !_isMobileKeyboardVisible &&
+                !_showGestureHelp;
+            return CapsuleSidebarLayer(
+              visible: visible,
+              leftActions: _leftCapsuleSidebarActions(ffiModel),
+              rightActions: _rightCapsuleSidebarActions(ffiModel),
+              leftYFraction: _sidebarConfig.leftYFraction,
+              rightYFraction: _sidebarConfig.rightYFraction,
+              onActionTapEdge: (edge) => _lastSidebarTapEdge = edge,
+              onActionTapOrigin: (origin) => _lastSidebarTapOrigin = origin,
+              onDirectHandleTap: _sidebarConfig.rightDirectOpenPanel
+                  ? (edge) {
+                      _lastSidebarTapEdge = edge;
+                      _openVioletControlSheet(ffiModel);
+                    }
+                  : null,
+              onPositionChanged: (edge, yFraction) {
+                final next = edge == CapsuleSidebarEdge.left
+                    ? _sidebarConfig.withPositions(leftYFraction: yFraction)
+                    : _sidebarConfig.withPositions(rightYFraction: yFraction);
+                _updateSidebarConfig(next);
+              },
+              expandLabel: translate('Show Toolbar'),
+              collapseLabel: translate('Hide Toolbar'),
+            );
+          }),
+        ),
+        if (_useCapsuleSidebar &&
+            _showVioletShortcutBar &&
+            !gFFI.ffiModel.viewOnly &&
+            gFFI.ffiModel.keyboard &&
+            !_isMobileKeyboardVisible &&
+            !_showGestureHelp)
+          VioletRemoteShortcutBar.forFfi(
+            ffi: gFFI,
+            controller: _violetShortcutController,
+            onOpenSoftKeyboard: () {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+              setState(() => _showVioletShortcutBar = false);
+              openKeyboard();
+            },
+            onClose: () {
+              unawaited(_releaseAllVioletModifiers(notify: true));
+              setState(() => _showVioletShortcutBar = false);
+            },
+          ),
+        Obx(() {
+          if (!_useCapsuleSidebar) return const SizedBox.shrink();
+          final connecting = gFFI.ffiModel.pi.isSet.isFalse ||
+              gFFI.ffiModel.waitForFirstImage.isTrue;
+          if (!connecting) return const SizedBox.shrink();
+          return VioletRemoteConnectingOverlay(
+            peerId: widget.id,
+            onCancel: () => clientClose(sessionId, gFFI),
+          );
+        }),
       ]);
 
   Widget getBodyForMobile() {
@@ -740,11 +1408,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         child: Stack(children: () {
           final paints = [
             ImagePaint(ffiModel: gFFI.ffiModel),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: QualityMonitor(gFFI.qualityMonitorModel),
-            ),
+            if (!_useCapsuleSidebar)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: QualityMonitor(gFFI.qualityMonitorModel),
+              ),
             SizedBox(
               width: 0,
               height: 0,
@@ -778,7 +1447,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ];
           // Holding a virtual button while another finger drags needs both pointers in the canvas
           // recognizers (isSpecialHoldDragActive), so these stay inside the gesture region.
-          if (!gFFI.ffiModel.touchMode) {
+          if (!gFFI.ffiModel.touchMode && !_useTrackpadInput) {
             paints.add(FloatingMouseWidgets(
               ffi: gFFI,
             ));
