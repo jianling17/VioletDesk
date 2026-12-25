@@ -41,6 +41,8 @@ void main() {
         CapsuleSidebarAction(
           icon: Icons.more_vert,
           label: 'More',
+          caption: 'Mouse mode',
+          selected: true,
           onPressed: () {},
         ),
       ],
@@ -68,6 +70,7 @@ void main() {
     expect(sidebar(tester, CapsuleSidebarEdge.left).expanded, isFalse);
     expect(sidebar(tester, CapsuleSidebarEdge.right).expanded, isTrue);
     expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    expect(find.text('Mouse mode'), findsOneWidget);
   });
 
   testWidgets('canvas tap and action both collapse the open sidebar',

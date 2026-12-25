@@ -9,12 +9,16 @@ class CapsuleSidebarAction {
     required this.label,
     required this.onPressed,
     this.foregroundColor,
+    this.caption,
+    this.selected = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
   final Color? foregroundColor;
+  final String? caption;
+  final bool selected;
 }
 
 class CapsuleEdgeSidebar extends StatelessWidget {
@@ -106,7 +110,52 @@ class CapsuleEdgeSidebar extends StatelessWidget {
                               iconSize: 22,
                               color: action.foregroundColor ?? Colors.white,
                               splashRadius: 24,
-                              icon: Icon(action.icon),
+                              icon: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: action.caption == null ? 40 : 46,
+                                height: action.caption == null ? 40 : 42,
+                                decoration: BoxDecoration(
+                                  color: action.selected
+                                      ? accentColor.withOpacity(0.26)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: action.selected
+                                      ? Border.all(
+                                          color: accentColor.withOpacity(0.85),
+                                        )
+                                      : null,
+                                ),
+                                child: Center(
+                                  child: action.caption == null
+                                      ? Icon(action.icon)
+                                      : Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(action.icon, size: 18),
+                                            const SizedBox(height: 1),
+                                            SizedBox(
+                                              width: 40,
+                                              height: 11,
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  action.caption!,
+                                                  maxLines: 1,
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    height: 1,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: action
+                                                            .foregroundColor ??
+                                                        Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ),
                             ),
                           ),
                       ],
@@ -206,6 +255,8 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
           icon: action.icon,
           label: action.label,
           foregroundColor: action.foregroundColor,
+          caption: action.caption,
+          selected: action.selected,
           onPressed: () => _runAction(action.onPressed),
         ),
     ];

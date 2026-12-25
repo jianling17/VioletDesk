@@ -212,9 +212,14 @@ class FfiModel with ChangeNotifier {
 
   toggleTouchMode() {
     if (!isPeerAndroid) {
-      _touchMode = !_touchMode;
-      notifyListeners();
+      setTouchMode(!_touchMode);
     }
+  }
+
+  void setTouchMode(bool touchMode) {
+    if (_touchMode == touchMode) return;
+    _touchMode = touchMode;
+    notifyListeners();
   }
 
   updatePermission(Map<String, dynamic> evt, String id) {
@@ -3309,6 +3314,30 @@ class CursorModel with ChangeNotifier {
     if (!_moveLocalIfInRemoteRect(x, y)) {
       return false;
     }
+    await parent.target?.inputModel.moveMouse(_x, _y);
+    return true;
+  }
+
+  Future<bool> moveRelative(Offset delta) async {
+    if (parent.target?.imageModel.image == null) return false;
+    final rect = parent.target?.ffiModel.rect;
+    if (rect == null) return false;
+
+    final bounds = rect.intersect(getVisibleRect());
+    if (bounds.width <= 0 || bounds.height <= 0) return false;
+
+    final insideBounds = _x >= bounds.left &&
+        _x <= bounds.right &&
+        _y >= bounds.top &&
+        _y <= bounds.bottom;
+    if (!insideBounds) {
+      _x = bounds.center.dx;
+      _y = bounds.center.dy;
+    } else {
+      _x = (_x + delta.dx).clamp(bounds.left, bounds.right).toDouble();
+      _y = (_y + delta.dy).clamp(bounds.top, bounds.bottom).toDouble();
+    }
+    notifyListeners();
     await parent.target?.inputModel.moveMouse(_x, _y);
     return true;
   }

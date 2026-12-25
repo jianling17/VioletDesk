@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
@@ -485,6 +486,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   bool get _useCapsuleSidebar => isAndroid;
 
+  bool get _useTrackpadInput => isAndroid && !gFFI.ffiModel.touchMode;
+
   bool get _isMobileKeyboardVisible {
     final chatKeyboardRequested = gFFI.chatModel.softKeyboardRequested.value;
     return keyboardVisibilityController.isVisible &&
@@ -499,6 +502,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       return getBottomAppBar();
     }
     return Offstage();
+  }
+
+  void _toggleAndroidControlMode(FfiModel ffiModel) {
+    final enterTouchMode = !ffiModel.touchMode;
+    if (inputModel.relativeMouseMode.value) {
+      inputModel.setRelativeMouseMode(false);
+    }
+    ffiModel.setTouchMode(enterTouchMode);
+    bind.mainSetLocalOption(
+      key: kOptionTouchMode,
+      value: enterTouchMode ? 'Y' : 'N',
+    );
+    if (mounted) {
+      setState(() => _showGestureHelp = false);
+    }
+    showToast(translate(enterTouchMode ? 'Touch mode' : 'Mouse mode'));
   }
 
   List<CapsuleSidebarAction> _leftCapsuleSidebarActions(FfiModel ffiModel) {
@@ -536,20 +555,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   List<CapsuleSidebarAction> _rightCapsuleSidebarActions(FfiModel ffiModel) {
     final actions = <CapsuleSidebarAction>[];
     if (!ffiModel.viewOnly && ffiModel.keyboard) {
+      final modeLabel =
+          translate(ffiModel.touchMode ? 'Touch mode' : 'Mouse mode');
+      actions.add(CapsuleSidebarAction(
+        icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
+        label: modeLabel,
+        caption: modeLabel,
+        selected: true,
+        onPressed: () => _toggleAndroidControlMode(ffiModel),
+      ));
       if (ffiModel.isPeerAndroid) {
         actions.add(CapsuleSidebarAction(
           icon: Icons.build,
           label: translate('Mobile Actions'),
           onPressed: () =>
               gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI),
-        ));
-      } else if (bind.mainGetBuildinOption(
-              key: kOptionHideToolbarKeyboardSettings) !=
-          'Y') {
-        actions.add(CapsuleSidebarAction(
-          icon: ffiModel.touchMode ? Icons.touch_app : Icons.mouse,
-          label: translate(ffiModel.touchMode ? 'Touch mode' : 'Mouse mode'),
-          onPressed: () => setState(() => _showGestureHelp = true),
         ));
       }
     }
@@ -647,10 +667,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 child: withKeyHelpTools(
                                     inputModel.isPhysicalMouse.value
                                         ? getBodyForMobile()
-                                        : RawTouchGestureDetectorRegion(
-                                            child: getBodyForMobile(),
-                                            ffi: gFFI,
-                                          )),
+                                        : _useTrackpadInput
+                                            ? AndroidTrackpadRegion(
+                                                sink: FfiTrackpadInputSink(gFFI),
+                                                child: getBodyForMobile(),
+                                              )
+                                            : RawTouchGestureDetectorRegion(
+                                                child: getBodyForMobile(),
+                                                ffi: gFFI,
+                                              )),
                               );
                             }),
                           ),
@@ -872,7 +897,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ];
           // Holding a virtual button while another finger drags needs both pointers in the canvas
           // recognizers (isSpecialHoldDragActive), so these stay inside the gesture region.
-          if (!gFFI.ffiModel.touchMode) {
+          if (!gFFI.ffiModel.touchMode && !_useTrackpadInput) {
             paints.add(FloatingMouseWidgets(
               ffi: gFFI,
             ));
