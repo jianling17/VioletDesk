@@ -13,9 +13,9 @@ import 'package:flutter_hbb/mobile/pages/mobile_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/mobile/pages/scan_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
-import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
+import 'package:flutter_hbb/violet/pages/violet_relay_diagnostics_page.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
 @immutable
@@ -89,6 +89,7 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   void handleAccountTap(BuildContext context);
   void openServerConfig(BuildContext context);
+  void openRelayDiagnostics(BuildContext context) {}
   void openProxyConfig(BuildContext context);
   void openQrScanner(BuildContext context);
   void openKeyboardShortcuts(BuildContext context);
@@ -471,6 +472,15 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
       callback();
       _safeNotify();
     });
+  }
+
+  @override
+  void openRelayDiagnostics(BuildContext context) {
+    Navigator.of(context)
+        .push(
+      MaterialPageRoute(builder: (_) => const VioletRelayDiagnosticsPage()),
+    )
+        .then((_) => initialize());
   }
 
   @override
@@ -1165,6 +1175,17 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
                 ],
               ),
             ),
+          if (showServer) ...[
+            Divider(height: 1, indent: 16, endIndent: 16, color: p.borderSubtle),
+            _VioletSettingTile(
+              key: const ValueKey('violet-setting-relay-diagnostics'),
+              icon: Icons.monitor_heart_outlined,
+              title: '中继端口体检与自建模板',
+              subtitle: '检测 21115–21117 / UDP 21116 · NAT 回环 · Docker 模板',
+              palette: p,
+              onTap: () => _ds.openRelayDiagnostics(context),
+            ),
+          ],
           if (showServer && showProxy)
             Divider(height: 1, indent: 16, endIndent: 16, color: p.borderSubtle),
           if (showProxy)

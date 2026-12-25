@@ -33,6 +33,7 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool _autoRecordIncoming = false;
 
   int serverOpened = 0;
+  int relayDiagnosticsOpened = 0;
   int legacyOpened = 0;
 
   @override
@@ -144,6 +145,8 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   void handleAccountTap(BuildContext context) {}
   @override
   void openServerConfig(BuildContext context) => serverOpened++;
+  @override
+  void openRelayDiagnostics(BuildContext context) => relayDiagnosticsOpened++;
   @override
   void openProxyConfig(BuildContext context) {}
   @override
@@ -341,6 +344,11 @@ void main() {
     expect(find.text('中继节点'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('violet-setting-server')));
     expect(ds.serverOpened, 1);
+
+    await tester.tap(
+      find.byKey(const ValueKey('violet-setting-relay-diagnostics')),
+    );
+    expect(ds.relayDiagnosticsOpened, 1);
 
     await tester.tap(find.byKey(const ValueKey('violet-mode-touch')));
     await tester.pumpAndSettle();

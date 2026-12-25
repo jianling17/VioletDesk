@@ -13,11 +13,14 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
     VioletDeviceEntry(id: '987654321', alias: '工作站', online: true),
     VioletDeviceEntry(id: '555666777', online: false),
   ];
+  List<VioletDeviceEntry> _lan = const [];
 
   String? lastConnectedId;
   String? copiedText;
   int serverOpened = 0;
   int devicesOpened = 0;
+  int lanDevicesOpened = 0;
+  int lanScanCount = 0;
   int chatOpened = 0;
 
   @override
@@ -42,6 +45,9 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   List<VioletDeviceEntry> get recentDevices => _recent;
 
   @override
+  List<VioletDeviceEntry> get lanDevices => _lan;
+
+  @override
   bool get showSettingsScanAction => false;
 
   @override
@@ -55,6 +61,12 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
 
   @override
   Future<String> loadLastRemoteId() async => '';
+
+  @override
+  Future<void> scanLan() async {
+    lanScanCount++;
+    notifyListeners();
+  }
 
   @override
   Future<void> connectTo(BuildContext context, String rawId) async {
@@ -77,7 +89,15 @@ class _FakeHomeDataSource extends VioletHomeDataSource {
   void openDevicesPage(BuildContext context) => devicesOpened++;
 
   @override
+  void openLanDevicesPage(BuildContext context) => lanDevicesOpened++;
+
+  @override
   void openChatPage(BuildContext context) => chatOpened++;
+
+  void updateLanDevices(List<VioletDeviceEntry> next) {
+    _lan = next;
+    notifyListeners();
+  }
 
   void updateStatus(VioletServiceState next) {
     _state = next;
@@ -180,5 +200,63 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('violet-confirm-legacy-ui')));
     await tester.pumpAndSettle();
     expect(switchedToLegacy, isTrue);
+  });
+
+  testWidgets('dashboard LAN card scans, opens direct IP, and connects LAN peers',
+      (tester) async {
+    final ds = _FakeHomeDataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VioletTheme.dark,
+        home: VioletHomePage(dataSource: ds),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('violet-home-lan-card')), findsOneWidget);
+    expect(find.text('免账号直连'), findsOneWidget);
+
+    final scanBtn = find.byKey(const ValueKey('violet-home-lan-scan-btn'));
+    await tester.ensureVisible(scanBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(scanBtn);
+    await tester.pump();
+    expect(ds.lanScanCount, 1);
+
+    final allBtn = find.byKey(const ValueKey('violet-home-lan-all'));
+    await tester.ensureVisible(allBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(allBtn);
+    await tester.pump();
+    expect(ds.lanDevicesOpened, 1);
+
+    final directIpBtn = find.byKey(const ValueKey('violet-home-lan-direct-ip'));
+    await tester.ensureVisible(directIpBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(directIpBtn);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('violet-home-direct-ip-input')),
+      '192.168.1.99',
+    );
+    await tester.tap(find.byKey(const ValueKey('violet-home-direct-ip-submit')));
+    await tester.pumpAndSettle();
+    expect(ds.lastConnectedId, '192.168.1.99');
+
+    ds.updateLanDevices(const [
+      VioletDeviceEntry(
+        id: '888999000',
+        alias: '书房台式机',
+        platform: 'Windows',
+        online: true,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('发现 1 台'), findsOneWidget);
+    expect(find.text('书房台式机'), findsOneWidget);
+
+    await tester.tap(find.text('书房台式机'));
+    await tester.pump();
+    expect(ds.lastConnectedId, '888999000');
   });
 }
