@@ -454,7 +454,7 @@ void main() {
         .getSize(find.byKey(const ValueKey('violet-sidebar-reset-default'))
             .first)
         .width;
-    expect(sheetWidth, lessThan(450));
+    expect(sheetWidth, lessThan(345));
 
     await tester.tap(find.byKey(const ValueKey('sidebar-cfg-close-left')));
     await tester.pump();

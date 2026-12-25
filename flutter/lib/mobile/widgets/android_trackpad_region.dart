@@ -18,6 +18,9 @@ abstract class TrackpadInputSink {
   /// `false`（默认）为固定线性速度；`true` 为 S 型动态加速曲线。
   bool get accelerationEnabled;
 
+  /// 画布锁定后禁止捏合缩放/平移，双指滑动全部回退为自然方向远端滚轮。
+  bool get canvasLocked => false;
+
   Future<void> moveBy(Offset delta);
 
   Future<void> tapLeft();
@@ -139,10 +142,10 @@ class AndroidTrackpadRegion extends StatefulWidget {
     required this.child,
     this.moveSlop = 10,
     this.scrollSlop = 12,
-    this.pinchSlop = 26,
-    this.pinchDominanceRatio = 1.35,
-    this.pinchMinFingerMove = 8,
-    this.pinchMaxCosAngle = -0.35,
+    this.pinchSlop = 20,
+    this.pinchDominanceRatio = 1.2,
+    this.pinchMinFingerMove = 6,
+    this.pinchMaxCosAngle = -0.25,
     this.dragHoldDelay = const Duration(milliseconds: 180),
     this.doubleTapTimeout = const Duration(milliseconds: 300),
     this.doubleTapSlop = 36,
@@ -536,6 +539,16 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
     if (_twoFingerMode == _TwoFingerMode.pending) {
       final totalCentroid = centroid - _twoFingerStartCentroid;
       final totalSpanDelta = (span - _twoFingerStartSpan).abs();
+
+      if (widget.sink.canvasLocked) {
+        if (totalCentroid.distance < widget.scrollSlop) return;
+        _twoFingerMode = _TwoFingerMode.scrolling;
+        _twoFingerTapCandidate = false;
+        _updateScrollVelocity(totalCentroid, elapsed);
+        _applyScroll(totalCentroid);
+        return;
+      }
+
       final ids = _positions.keys.toList(growable: false);
       final d1 = _positions[ids[0]]! -
           (_twoFingerStartPositions[ids[0]] ?? _positions[ids[0]]!);
@@ -548,13 +561,21 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
 
       if (bothMoved) {
         final cosAngle = (d1.dx * d2.dx + d1.dy * d2.dy) / (m1 * m2);
-        // 只有两指都明显移动、运动夹角真正相反（cos <= -0.35，约 >= 110°）且间距变化占主导才判为捏合；
-        // 食指+中指斜向并行上下滑时即使指尖存在倾角或微张合，也优先走双指滚轮。
+        // 两指同向移动（夹角 < 90°）直接进入自然滚动，哪怕食指中指带倾角或轻微张合也不误缩放。
+        if (cosAngle > 0.0 && totalCentroid.distance >= widget.scrollSlop) {
+          _twoFingerMode = _TwoFingerMode.scrolling;
+          _twoFingerTapCandidate = false;
+          _updateScrollVelocity(totalCentroid, elapsed);
+          _applyScroll(totalCentroid);
+          return;
+        }
+
+        // 两指朝相反方向张合时触发放大缩小与画布平移。
         final isPinchIntent = _twoFingerStartSpan > 1 &&
-            cosAngle <= widget.pinchMaxCosAngle &&
             totalSpanDelta >= widget.pinchSlop &&
-            totalSpanDelta >
-                totalCentroid.distance * widget.pinchDominanceRatio;
+            (cosAngle <= widget.pinchMaxCosAngle ||
+                totalSpanDelta >
+                    totalCentroid.distance * widget.pinchDominanceRatio);
 
         if (isPinchIntent) {
           _twoFingerMode = _TwoFingerMode.pinching;
@@ -568,15 +589,6 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
           if (totalCentroid != Offset.zero) {
             _enqueue(() => widget.sink.panBy(totalCentroid));
           }
-          return;
-        }
-
-        // 两指明显同向移动（即使食指中指带倾角）直接进入双指滚动
-        if (cosAngle >= 0.2 && totalCentroid.distance >= widget.scrollSlop) {
-          _twoFingerMode = _TwoFingerMode.scrolling;
-          _twoFingerTapCandidate = false;
-          _updateScrollVelocity(totalCentroid, elapsed);
-          _applyScroll(totalCentroid);
           return;
         }
       } else if (totalCentroid.distance < widget.scrollSlop * 1.35) {
@@ -593,6 +605,15 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
     }
 
     if (_twoFingerMode == _TwoFingerMode.pinching) {
+      if (widget.sink.canvasLocked) {
+        _twoFingerMode = _TwoFingerMode.scrolling;
+        _scrollVelocity = Offset.zero;
+        if (centroidDelta != Offset.zero) {
+          _updateScrollVelocity(centroidDelta, elapsed);
+          _applyScroll(centroidDelta);
+        }
+        return;
+      }
       if (previousSpan > 1 && span > 1) {
         final factor = (span / previousSpan).clamp(0.5, 2.0).toDouble();
         if ((factor - 1.0).abs() > 0.001) {
@@ -813,6 +834,9 @@ class FfiTrackpadInputSink implements TrackpadInputSink {
   @override
   bool get accelerationEnabled =>
       bind.mainGetLocalOption(key: kKeyTrackpadAcceleration) == 'Y';
+
+  @override
+  bool get canvasLocked => ffi.canvasModel.locked;
 
   @override
   Future<void> moveBy(Offset delta) async {

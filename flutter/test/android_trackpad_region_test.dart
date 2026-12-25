@@ -10,6 +10,9 @@ class _FakeTrackpadSink implements TrackpadInputSink {
   @override
   bool accelerationEnabled = false;
 
+  @override
+  bool canvasLocked = false;
+
   final List<String> events = [];
   final List<Offset> moves = [];
   final List<Offset> scrolls = [];
@@ -681,5 +684,36 @@ void main() {
     expect(sink.scrolls, isNotEmpty);
     expect(sink.scrolls.any((s) => s.dy < 0), isTrue);
     expect(sink.zooms, isEmpty);
+  });
+
+  testWidgets('locked canvas in trackpad mode routes two-finger moves to scroll',
+      (tester) async {
+    final sink = _FakeTrackpadSink()..canvasLocked = true;
+    await tester.pumpWidget(_host(sink));
+
+    final f1 = await _down(
+      tester,
+      const Offset(240, 280),
+      pointer: 70,
+      timeStamp: const Duration(milliseconds: 0),
+    );
+    final f2 = await _down(
+      tester,
+      const Offset(340, 280),
+      pointer: 71,
+      timeStamp: const Duration(milliseconds: 0),
+    );
+    await f1.moveBy(const Offset(-16, 36),
+        timeStamp: const Duration(milliseconds: 16));
+    await f2.moveBy(const Offset(16, 36),
+        timeStamp: const Duration(milliseconds: 16));
+    await f1.up(timeStamp: const Duration(milliseconds: 40));
+    await f2.up(timeStamp: const Duration(milliseconds: 40));
+    await _flush(tester);
+
+    expect(sink.zooms, isEmpty);
+    expect(sink.pans, isEmpty);
+    expect(sink.scrolls, isNotEmpty);
+    expect(sink.scrolls.any((s) => s.dy > 0), isTrue);
   });
 }

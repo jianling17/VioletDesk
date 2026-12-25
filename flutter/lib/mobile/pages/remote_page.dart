@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/android_touch_mode_region.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/services/violet_sidebar_config.dart';
+import 'package:flutter_hbb/violet/widgets/violet_floating_mouse_buttons.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
@@ -97,9 +99,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   bool _showVioletShortcutBar = false;
+  late bool _showVioletMouseButtons =
+      bind.mainGetLocalOption(key: kKeyVioletShowMouseButtons) == 'Y';
+  bool _mouseButtonsEditMode = false;
+  VioletMouseButtonsLayout _mouseButtonsLayout =
+      VioletMouseButtonsLayout.defaults();
+  Orientation? _mouseButtonsLoadedOrientation;
   late VioletRemoteOrientationMode _orientationMode =
       VioletOrientationController.instance.defaultRemoteMode;
   VioletSidebarConfig _sidebarConfig = VioletSidebarConfigStore.load();
+  CapsuleSidebarEdge? _lastSidebarTapEdge;
   Offset? _lastSidebarTapOrigin;
   final VioletShortcutController _violetShortcutController =
       VioletShortcutController();
@@ -631,7 +640,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       value: enterTouchMode ? 'Y' : 'N',
     );
     if (mounted) {
-      setState(() => _showGestureHelp = false);
+      setState(() {
+        _showGestureHelp = false;
+        if (enterTouchMode) {
+          _mouseButtonsEditMode = false;
+        }
+      });
     }
     showToast(translate(enterTouchMode ? 'Touch mode' : 'Mouse mode'));
   }
@@ -660,12 +674,44 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     unawaited(VioletSidebarConfigStore.save(next));
   }
 
+  CapsuleSidebarEdge get _resolvedPanelAnchorEdge {
+    if (_lastSidebarTapEdge != null) return _lastSidebarTapEdge!;
+    final inLeft =
+        _sidebarConfig.leftActions.contains(VioletSidebarActionId.panel);
+    final inRight =
+        _sidebarConfig.rightActions.contains(VioletSidebarActionId.panel);
+    if (inLeft && !inRight) return CapsuleSidebarEdge.left;
+    return CapsuleSidebarEdge.right;
+  }
+
   void _openSidebarSettings() {
     showVioletSidebarSettingsSheet(
       context,
       initialConfig: _sidebarConfig,
+      anchorEdge: _resolvedPanelAnchorEdge,
       onChanged: _updateSidebarConfig,
     );
+  }
+
+  void _syncMouseButtonsLayoutFor(Orientation orientation) {
+    if (_mouseButtonsLoadedOrientation == orientation) return;
+    _mouseButtonsLoadedOrientation = orientation;
+    _mouseButtonsLayout = VioletMouseButtonsStore.load(orientation);
+  }
+
+  void _updateMouseButtonsLayout(VioletMouseButtonsLayout next) {
+    final orientation =
+        _mouseButtonsLoadedOrientation ?? _currentOrientation ?? Orientation.landscape;
+    if (mounted) {
+      setState(() => _mouseButtonsLayout = next);
+    } else {
+      _mouseButtonsLayout = next;
+    }
+    unawaited(VioletMouseButtonsStore.save(orientation, next));
+  }
+
+  void _resetMouseButtonsLayout() {
+    _updateMouseButtonsLayout(VioletMouseButtonsLayout.defaults());
   }
 
   void _openVioletControlSheet(FfiModel ffiModel) {
@@ -676,7 +722,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       ffi: gFFI,
       shortcutBarVisible: _showVioletShortcutBar,
       orientationMode: _orientationMode,
+      anchorEdge: _resolvedPanelAnchorEdge,
       revealOrigin: _lastSidebarTapOrigin,
+      showMouseButtons: _showVioletMouseButtons,
+      onToggleShowMouseButtons: (next) {
+        if (mounted) {
+          setState(() {
+            _showVioletMouseButtons = next;
+            if (!next) _mouseButtonsEditMode = false;
+          });
+        }
+      },
+      onEditMouseButtons: () {
+        if (mounted) {
+          setState(() {
+            _showVioletMouseButtons = true;
+            _mouseButtonsEditMode = true;
+          });
+        }
+      },
+      onResetMouseButtons: _resetMouseButtonsLayout,
       onChangeOrientationMode: _setRemoteOrientationMode,
       onOpenSidebarSettings: _openSidebarSettings,
       lockedModifierLabels: _violetShortcutController.lockedLabels,
@@ -901,6 +966,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         : SafeArea(
                             child:
                                 OrientationBuilder(builder: (ctx, orientation) {
+                              _syncMouseButtonsLayoutFor(orientation);
                               if (_currentOrientation != orientation) {
                                 Timer(const Duration(milliseconds: 200), () {
                                   gFFI.dialogManager
@@ -920,10 +986,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                                 onHaptic: defaultTrackpadHaptic,
                                                 child: getBodyForMobile(),
                                               )
-                                            : RawTouchGestureDetectorRegion(
-                                                child: getBodyForMobile(),
-                                                ffi: gFFI,
-                                              )),
+                                            : (isAndroid &&
+                                                    !gFFI.ffiModel.isPeerAndroid)
+                                                ? AndroidTouchModeRegion(
+                                                    sink: FfiTouchModeInputSink(
+                                                        gFFI),
+                                                    onHaptic:
+                                                        defaultTouchModeHaptic,
+                                                    child: getBodyForMobile(),
+                                                  )
+                                                : RawTouchGestureDetectorRegion(
+                                                    child: getBodyForMobile(),
+                                                    ffi: gFFI,
+                                                  )),
                               );
                             }),
                           ),
@@ -1092,6 +1167,29 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           FloatingMouse(
             ffi: gFFI,
           ),
+        if (_useCapsuleSidebar)
+          Positioned.fill(
+            child: Obx(() {
+              final ffiModel = gFFI.ffiModel;
+              final visible = _useTrackpadInput &&
+                  _showVioletMouseButtons &&
+                  !ffiModel.isPeerAndroid &&
+                  ffiModel.pi.displays.isNotEmpty &&
+                  !_isMobileKeyboardVisible &&
+                  !_showGestureHelp;
+              return VioletFloatingMouseButtonsLayer(
+                visible: visible,
+                editMode: _mouseButtonsEditMode,
+                sink: FfiMouseButtonsInputSink(gFFI),
+                layout: _mouseButtonsLayout,
+                onLayoutChanged: _updateMouseButtonsLayout,
+                onResetLayout: _resetMouseButtonsLayout,
+                onExitEditMode: () {
+                  if (mounted) setState(() => _mouseButtonsEditMode = false);
+                },
+              );
+            }),
+          ),
         Positioned.fill(
           child: Obx(() {
             final ffiModel = gFFI.ffiModel;
@@ -1105,6 +1203,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               rightActions: _rightCapsuleSidebarActions(ffiModel),
               leftYFraction: _sidebarConfig.leftYFraction,
               rightYFraction: _sidebarConfig.rightYFraction,
+              onActionTapEdge: (edge) => _lastSidebarTapEdge = edge,
               onActionTapOrigin: (origin) => _lastSidebarTapOrigin = origin,
               onPositionChanged: (edge, yFraction) {
                 final next = edge == CapsuleSidebarEdge.left

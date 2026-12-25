@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
@@ -7,10 +5,12 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
+import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
+import 'package:flutter_hbb/violet/widgets/violet_floating_mouse_buttons.dart';
 
 /// 供单元测试与真实 FFI 共用的远控组合键发送回调
 typedef VioletSendKeyCallback = Future<void> Function({
@@ -652,14 +652,12 @@ class _ShortcutKeyChip extends StatelessWidget {
 Future<void> showVioletGestureGuideDialog(BuildContext context) {
   final p = VioletTheme.palette(context);
   const items = [
-    ('单指滑动', '相对移动远端指针（默认固定线性速度，可选动态加速）'),
-    ('单指轻拍 / 双击', '零延迟左键单击 / 快速左键双击'),
-    ('单指短按 180ms 拖动', '按住左键拖拽窗口或框选文字'),
-    ('三指直接拖移', '三指按住直接拖拽，全部抬起释放左键'),
-    ('双指平行滑动', 'macOS 自然方向滚轮 + 平滑惯性'),
-    ('双指张合捏合', '自由缩放与平移远端画面（对标 UU远程）'),
+    ('双指平行上下/左右滑', '自然方向滚轮 + 惯性（触屏直控与触控板通用，规避三指截屏）'),
+    ('双指反向张合捏合', '缩放与平移远端画面；锁定画布后所有双指滑动均用于滚轮滚动'),
     ('双指轻拍', '触发鼠标右键菜单'),
-    ('三指左右快扫', '远端窗口快速切换（Alt + Tab / 反向切窗）'),
+    ('触屏直控 · 单指', '轻拍左键、双击左键、长按右键、按住拖动'),
+    ('触控板 · 单指', '相对移动指针（默认固定线性速度，可选动态加速）、短按 180ms 拖动'),
+    ('触控板 · 三指', '三指按住拖拽；三指快速左右轻扫切换远端窗口（Alt + Tab）'),
   ];
 
   return showVioletDialog<void>(
@@ -719,7 +717,7 @@ Future<void> showVioletGestureGuideDialog(BuildContext context) {
   );
 }
 
-/// UU远程风格底部磨砂控制面板（全面替代原版 showOptions 弹窗与 showActions 菜单）
+/// 贴边窄抽屉控制面板：从点击图标所在的一侧滑出，无水波纹遮挡画面
 Future<void> showVioletRemoteControlSheet(
   BuildContext context, {
   required String peerId,
@@ -734,7 +732,12 @@ Future<void> showVioletRemoteControlSheet(
       VioletRemoteOrientationMode.landscape,
   ValueChanged<VioletRemoteOrientationMode>? onChangeOrientationMode,
   VoidCallback? onOpenSidebarSettings,
+  CapsuleSidebarEdge? anchorEdge,
   Offset? revealOrigin,
+  bool showMouseButtons = false,
+  ValueChanged<bool>? onToggleShowMouseButtons,
+  VoidCallback? onEditMouseButtons,
+  VoidCallback? onResetMouseButtons,
   List<String> lockedModifierLabels = const [],
   VoidCallback? onReleaseAllKeys,
 }) async {
@@ -746,6 +749,13 @@ Future<void> showVioletRemoteControlSheet(
   if (!context.mounted) return;
 
   final p = VioletTheme.palette(context);
+  final screenWidth = MediaQuery.of(context).size.width;
+  final resolvedEdge = anchorEdge ??
+      (revealOrigin != null && revealOrigin.dx < screenWidth / 2
+          ? CapsuleSidebarEdge.left
+          : CapsuleSidebarEdge.right);
+  final dockLeft = resolvedEdge == CapsuleSidebarEdge.left;
+
   var currentViewStyle =
       viewStyleRadios.isNotEmpty ? viewStyleRadios.first.groupValue : '';
   var currentQuality =
@@ -757,15 +767,24 @@ Future<void> showVioletRemoteControlSheet(
   savedSpeed = savedSpeed.clamp(50, 250);
   var accelerationEnabled =
       bind.mainGetLocalOption(key: kKeyTrackpadAcceleration) == 'Y';
+  var touchMultiTouchEnabled =
+      bind.mainGetLocalOption(key: kKeyVioletTouchMultiTouch) != 'N';
+  var showVirtualMouse = ffi.ffiModel.virtualMouseMode.showVirtualMouse;
+  var currentShowMouseButtons = showMouseButtons;
   var currentOrientationMode = orientationMode;
   var canvasLocked = ffi.canvasModel.locked;
+  var audioMuted = bind.sessionGetToggleOptionSync(
+    sessionId: ffi.sessionId,
+    arg: 'disable-audio',
+  );
+  var viewOnly = ffi.ffiModel.viewOnly;
 
   await showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭控制面板',
-    barrierColor: Colors.black.withOpacity(0.46),
-    transitionDuration: const Duration(milliseconds: 340),
+    barrierColor: Colors.black.withOpacity(0.32),
+    transitionDuration: const Duration(milliseconds: 200),
     pageBuilder: (dialogCtx, _, __) {
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -775,76 +794,75 @@ Future<void> showVioletRemoteControlSheet(
               pi.hostname.isNotEmpty ? pi.hostname : formatID(peerId);
           final screenSize = MediaQuery.of(ctx).size;
           final isWide = screenSize.width >= 600;
-          // 横屏 / 宽屏下控制在屏幕宽度一半以内，保留左右视野看远端画面
-          final sheetMaxWidth = isWide
-              ? (screenSize.width * 0.48).clamp(320.0, 420.0).toDouble()
-              : screenSize.width;
+          // 贴边窄抽屉：横屏控制在约三分之一屏宽以内（248~296dp），留足远端画面视野
+          final sheetWidth = isWide
+              ? (screenSize.width * 0.33).clamp(248.0, 296.0).toDouble()
+              : (screenSize.width * 0.76).clamp(248.0, 296.0).toDouble();
+          final drawerRadius = dockLeft
+              ? const BorderRadius.horizontal(right: Radius.circular(20))
+              : const BorderRadius.horizontal(left: Radius.circular(20));
 
           return SafeArea(
             top: false,
+            bottom: false,
+            left: dockLeft,
+            right: !dockLeft,
             child: Align(
-              alignment: isWide ? Alignment.center : Alignment.bottomCenter,
+              alignment:
+                  dockLeft ? Alignment.centerLeft : Alignment.centerRight,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: sheetMaxWidth,
-                  maxHeight: screenSize.height * 0.84,
+                  minWidth: sheetWidth,
+                  maxWidth: sheetWidth,
+                  maxHeight: screenSize.height,
                 ),
                 child: Material(
+                  key: const ValueKey('violet-remote-control-drawer'),
                   color: Colors.transparent,
                   child: Container(
-                    margin: isWide
-                        ? const EdgeInsets.symmetric(vertical: 12)
-                        : EdgeInsets.zero,
                     decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: isWide
-                          ? BorderRadius.circular(24)
-                          : const BorderRadius.vertical(
-                              top: Radius.circular(24)),
-                      border: isWide
-                          ? Border.all(color: p.borderSubtle)
-                          : null,
+                      color: p.surface.withOpacity(0.97),
+                      borderRadius: drawerRadius,
+                      border: Border(
+                        top: BorderSide(color: p.borderSubtle),
+                        bottom: BorderSide(color: p.borderSubtle),
+                        left: dockLeft
+                            ? BorderSide.none
+                            : BorderSide(color: p.borderSubtle),
+                        right: dockLeft
+                            ? BorderSide(color: p.borderSubtle)
+                            : BorderSide.none,
+                      ),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withOpacity(0.42),
-                          blurRadius: 28,
-                          offset: const Offset(0, 12),
+                          blurRadius: 22,
+                          offset: Offset(dockLeft ? 6 : -6, 0),
                         ),
                       ],
                     ),
                     child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: p.textMuted.withOpacity(0.35),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
                     Row(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
                             gradient: p.accentGradient,
-                            borderRadius: BorderRadius.circular(13),
+                            borderRadius: BorderRadius.circular(11),
                           ),
                           child: const Icon(
                             Icons.desktop_windows_rounded,
                             color: Colors.white,
-                            size: 20,
+                            size: 18,
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 9),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -855,33 +873,130 @@ Future<void> showVioletRemoteControlSheet(
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: p.textPrimary,
-                                  fontSize: 16,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                               Text(
-                                'ID: ${formatID(peerId)} · ${isTouchMode ? "触屏直控" : "触控板指针"}',
-                                style:
-                                    TextStyle(color: p.textMuted, fontSize: 12),
+                                '${formatID(peerId)} · ${isTouchMode ? "触屏" : "触控板"}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textMuted,
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: p.statusOffline,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                            shape: const StadiumBorder(),
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          height: 30,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: p.statusOffline,
+                              foregroundColor: Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 11),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              onDisconnect();
+                            },
+                            child: const Text('断开'),
                           ),
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            onDisconnect();
-                          },
-                          child: const Text('断开'),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _QuickSquareAction(
+                            icon: Icons.logout_rounded,
+                            label: '退出远控',
+                            palette: p,
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              onDisconnect();
+                            },
+                          ),
+                          if (onChangeOrientationMode != null) ...[
+                            const SizedBox(width: 7),
+                            _QuickSquareAction(
+                              icon: currentOrientationMode.icon,
+                              label: currentOrientationMode.shortLabel,
+                              active: currentOrientationMode ==
+                                  VioletRemoteOrientationMode.auto,
+                              palette: p,
+                              onTap: () {
+                                final next = currentOrientationMode.next;
+                                setSheetState(
+                                    () => currentOrientationMode = next);
+                                onChangeOrientationMode(next);
+                              },
+                            ),
+                          ],
+                          const SizedBox(width: 7),
+                          _QuickSquareAction(
+                            icon: audioMuted
+                                ? Icons.volume_off_rounded
+                                : Icons.volume_up_rounded,
+                            label: '声音',
+                            active: !audioMuted,
+                            palette: p,
+                            onTap: () async {
+                              await bind.sessionToggleOption(
+                                sessionId: ffi.sessionId,
+                                value: 'disable-audio',
+                              );
+                              audioMuted = bind.sessionGetToggleOptionSync(
+                                sessionId: ffi.sessionId,
+                                arg: 'disable-audio',
+                              );
+                              setSheetState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 7),
+                          _QuickSquareAction(
+                            icon: Icons.visibility_outlined,
+                            label: '仅观看',
+                            active: viewOnly,
+                            palette: p,
+                            onTap: () async {
+                              await bind.sessionToggleOption(
+                                sessionId: ffi.sessionId,
+                                value: kOptionToggleViewOnly,
+                              );
+                              viewOnly = !viewOnly;
+                              ffi.ffiModel.setViewOnly(peerId, viewOnly);
+                              setSheetState(() {});
+                            },
+                          ),
+                          const SizedBox(width: 7),
+                          _QuickSquareAction(
+                            icon: canvasLocked
+                                ? Icons.lock_rounded
+                                : Icons.lock_open_rounded,
+                            label: canvasLocked ? '已锁画布' : '锁画布',
+                            active: canvasLocked,
+                            palette: p,
+                            onTap: () {
+                              canvasLocked = !canvasLocked;
+                              ffi.canvasModel.setLocked(canvasLocked);
+                              setSheetState(() {});
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                     if (lockedModifierLabels.isNotEmpty &&
                         onReleaseAllKeys != null) ...[
@@ -945,261 +1060,316 @@ Future<void> showVioletRemoteControlSheet(
                         ],
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    _SheetSectionTitle(title: '操控方式与画布', palette: p),
+                    const SizedBox(height: 14),
+                    _SheetSectionTitle(title: '操作', palette: p),
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
                         color: p.surfaceElevated,
                         borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: p.borderSubtle),
                       ),
-                      child: Row(
+                      child: Column(
                         children: [
-                          Expanded(
-                            child: _ChoiceSegment(
-                              label: '触控板指针',
-                              icon: Icons.mouse_rounded,
-                              selected: !isTouchMode,
-                              palette: p,
-                              onTap: () {
-                                if (isTouchMode) {
-                                  onToggleControlMode();
-                                  setSheetState(() {});
-                                }
-                              },
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _ChoiceSegment(
+                                    label: '屏幕触控',
+                                    icon: Icons.touch_app_rounded,
+                                    selected: isTouchMode,
+                                    palette: p,
+                                    onTap: () {
+                                      if (!isTouchMode) {
+                                        onToggleControlMode();
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: _ChoiceSegment(
+                                    label: '鼠标指针',
+                                    icon: Icons.mouse_rounded,
+                                    selected: !isTouchMode,
+                                    palette: p,
+                                    onTap: () {
+                                      if (isTouchMode) {
+                                        onToggleControlMode();
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _ChoiceSegment(
-                              label: '触屏直控',
-                              icon: Icons.touch_app_rounded,
-                              selected: isTouchMode,
+                          Divider(height: 1, color: p.borderSubtle),
+                          if (isTouchMode) ...[
+                            _DrawerSwitchRow(
+                              key: const ValueKey('violet-toggle-multitouch'),
+                              title: '多点触控模式',
+                              subtitle: '双指同向滚动、反向缩放、双指轻拍右键',
+                              value: touchMultiTouchEnabled,
                               palette: p,
-                              onTap: () {
-                                if (!isTouchMode) {
-                                  onToggleControlMode();
-                                  setSheetState(() {});
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Text(
-                          '指针灵敏度',
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '$savedSpeed%',
-                          style: TextStyle(
-                            color: p.accent,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SliderTheme(
-                      data: SliderTheme.of(ctx).copyWith(
-                        activeTrackColor: p.accent,
-                        inactiveTrackColor: p.surfaceElevated,
-                        thumbColor: Colors.white,
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        min: 50,
-                        max: 250,
-                        divisions: 20,
-                        value: savedSpeed.toDouble(),
-                        onChanged: (v) async {
-                          final rounded = v.round();
-                          setSheetState(() => savedSpeed = rounded);
-                          await bind.mainSetLocalOption(
-                            key: kKeyTrackpadSpeed,
-                            value: rounded.toString(),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Text(
-                          '指针移动方式',
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          accelerationEnabled ? 'S 型加速' : '固定线性',
-                          style: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: p.surfaceElevated,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _ChoiceSegment(
-                              label: '固定速度',
-                              icon: Icons.linear_scale_rounded,
-                              selected: !accelerationEnabled,
-                              palette: p,
-                              onTap: () async {
-                                if (!accelerationEnabled) return;
+                              onChanged: (next) async {
                                 setSheetState(
-                                    () => accelerationEnabled = false);
+                                    () => touchMultiTouchEnabled = next);
                                 await bind.mainSetLocalOption(
-                                  key: kKeyTrackpadAcceleration,
-                                  value: 'N',
+                                  key: kKeyVioletTouchMultiTouch,
+                                  value: next ? 'Y' : 'N',
                                 );
                               },
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: _ChoiceSegment(
-                              label: '动态加速',
-                              icon: Icons.speed_rounded,
-                              selected: accelerationEnabled,
+                            if (!ffi.ffiModel.isPeerAndroid) ...[
+                              Divider(height: 1, color: p.borderSubtle),
+                              _DrawerSwitchRow(
+                                key: const ValueKey(
+                                    'violet-toggle-virtual-mouse'),
+                                title: '虚拟鼠标',
+                                subtitle: '显示悬浮虚拟鼠标辅助点按与滚轮',
+                                value: showVirtualMouse,
+                                palette: p,
+                                onChanged: (next) async {
+                                  if (showVirtualMouse == next) return;
+                                  await ffi.ffiModel.virtualMouseMode
+                                      .toggleVirtualMouse();
+                                  showVirtualMouse = ffi.ffiModel
+                                      .virtualMouseMode.showVirtualMouse;
+                                  setSheetState(() {});
+                                },
+                              ),
+                            ],
+                          ] else ...[
+                            _DrawerSwitchRow(
+                              key: const ValueKey(
+                                  'violet-toggle-mouse-buttons'),
+                              title: '显示鼠标按键',
+                              subtitle: '显示左/右/中键与滚轮条（长按拖动位置）',
+                              value: currentShowMouseButtons,
                               palette: p,
-                              onTap: () async {
-                                if (accelerationEnabled) return;
-                                setSheetState(() => accelerationEnabled = true);
+                              onChanged: (next) async {
+                                setSheetState(
+                                    () => currentShowMouseButtons = next);
                                 await bind.mainSetLocalOption(
-                                  key: kKeyTrackpadAcceleration,
-                                  value: 'Y',
+                                  key: kKeyVioletShowMouseButtons,
+                                  value: next ? 'Y' : 'N',
                                 );
+                                onToggleShowMouseButtons?.call(next);
                               },
                             ),
-                          ),
+                            if (currentShowMouseButtons &&
+                                (onEditMouseButtons != null ||
+                                    onResetMouseButtons != null)) ...[
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                                child: Row(
+                                  children: [
+                                    if (onEditMouseButtons != null)
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          key: const ValueKey(
+                                              'violet-mouse-buttons-edit'),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 6),
+                                            minimumSize: const Size(0, 32),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            textStyle:
+                                                const TextStyle(fontSize: 11.5),
+                                          ),
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            onEditMouseButtons();
+                                          },
+                                          icon: const Icon(
+                                              Icons.open_with_rounded,
+                                              size: 14),
+                                          label: const Text('调整位置'),
+                                        ),
+                                      ),
+                                    if (onEditMouseButtons != null &&
+                                        onResetMouseButtons != null)
+                                      const SizedBox(width: 8),
+                                    if (onResetMouseButtons != null)
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          key: const ValueKey(
+                                              'violet-mouse-buttons-reset'),
+                                          style: OutlinedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 6),
+                                            minimumSize: const Size(0, 32),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            textStyle:
+                                                const TextStyle(fontSize: 11.5),
+                                          ),
+                                          onPressed: () {
+                                            onResetMouseButtons();
+                                            showVioletToast(ctx, '已恢复默认按键位置');
+                                          },
+                                          icon: const Icon(Icons.restore_rounded,
+                                              size: 14),
+                                          label: const Text('重置位置'),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ],
                       ),
                     ),
-                    if (onChangeOrientationMode != null) ...[
-                      const SizedBox(height: 14),
+                    if (!isTouchMode) ...[
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Text(
-                            '屏幕方向',
+                            '指针灵敏度',
                             style: TextStyle(
                               color: p.textPrimary,
-                              fontSize: 13.5,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const Spacer(),
                           Text(
-                            currentOrientationMode ==
-                                    VioletRemoteOrientationMode.auto
-                                ? '跟随手机陀螺仪'
-                                : currentOrientationMode.label,
+                            '$savedSpeed%',
                             style: TextStyle(
-                              color: p.textMuted,
-                              fontSize: 12,
+                              color: p.accent,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      SliderTheme(
+                        data: SliderTheme.of(ctx).copyWith(
+                          activeTrackColor: p.accent,
+                          inactiveTrackColor: p.surfaceElevated,
+                          thumbColor: Colors.white,
+                          trackHeight: 4,
+                        ),
+                        child: Slider(
+                          min: 50,
+                          max: 250,
+                          divisions: 20,
+                          value: savedSpeed.toDouble(),
+                          onChanged: (v) async {
+                            final rounded = v.round();
+                            setSheetState(() => savedSpeed = rounded);
+                            await bind.mainSetLocalOption(
+                              key: kKeyTrackpadSpeed,
+                              value: rounded.toString(),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(
+                            '指针移动方式',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            accelerationEnabled ? 'S 型加速' : '固定线性',
+                            style: TextStyle(
+                              color: p.textMuted,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
                       Container(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
                           color: p.surfaceElevated,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
                           children: [
-                            for (final mode
-                                in VioletRemoteOrientationMode.values) ...[
-                              Expanded(
-                                child: _ChoiceSegment(
-                                  label: mode.shortLabel,
-                                  icon: mode.icon,
-                                  selected: currentOrientationMode == mode,
-                                  palette: p,
-                                  onTap: () {
-                                    if (currentOrientationMode == mode) return;
-                                    setSheetState(
-                                        () => currentOrientationMode = mode);
-                                    onChangeOrientationMode(mode);
-                                  },
-                                ),
+                            Expanded(
+                              child: _ChoiceSegment(
+                                label: '固定速度',
+                                icon: Icons.linear_scale_rounded,
+                                selected: !accelerationEnabled,
+                                palette: p,
+                                onTap: () async {
+                                  if (!accelerationEnabled) return;
+                                  setSheetState(
+                                      () => accelerationEnabled = false);
+                                  await bind.mainSetLocalOption(
+                                    key: kKeyTrackpadAcceleration,
+                                    value: 'N',
+                                  );
+                                },
                               ),
-                              if (mode !=
-                                  VioletRemoteOrientationMode.values.last)
-                                const SizedBox(width: 6),
-                            ],
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: _ChoiceSegment(
+                                label: '动态加速',
+                                icon: Icons.speed_rounded,
+                                selected: accelerationEnabled,
+                                palette: p,
+                                onTap: () async {
+                                  if (accelerationEnabled) return;
+                                  setSheetState(
+                                      () => accelerationEnabled = true);
+                                  await bind.mainSetLocalOption(
+                                    key: kKeyTrackpadAcceleration,
+                                    value: 'Y',
+                                  );
+                                },
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              ffi.canvasModel.reset();
-                              Navigator.of(ctx).pop();
-                            },
-                            icon: const Icon(Icons.fit_screen_rounded, size: 17),
-                            label: const Text('还原缩放'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              canvasLocked = !canvasLocked;
-                              ffi.canvasModel.setLocked(canvasLocked);
-                              setSheetState(() {});
-                            },
-                            icon: Icon(
-                              canvasLocked
-                                  ? Icons.lock_rounded
-                                  : Icons.lock_open_rounded,
-                              size: 17,
-                              color: canvasLocked ? p.accent : null,
-                            ),
-                            label: Text(canvasLocked ? '已锁定画布' : '锁定画布'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    _SheetSectionTitle(title: '快捷工具', palette: p),
                     const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 7),
+                          minimumSize: const Size(0, 34),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () {
+                          ffi.canvasModel.reset();
+                          Navigator.of(ctx).pop();
+                        },
+                        icon: const Icon(Icons.fit_screen_rounded, size: 15),
+                        label: const Text('还原画面缩放'),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _SheetSectionTitle(title: '快捷工具', palette: p),
+                    const SizedBox(height: 8),
                     GridView.count(
                       crossAxisCount: 3,
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 9,
-                      crossAxisSpacing: 9,
-                      childAspectRatio: 1.25,
+                      mainAxisSpacing: 7,
+                      crossAxisSpacing: 7,
+                      childAspectRatio: 1.16,
                       children: [
                         _ToolTile(
                           icon: Icons.keyboard_command_key_rounded,
@@ -1398,18 +1568,20 @@ Future<void> showVioletRemoteControlSheet(
       );
     },
     transitionBuilder: (ctx, animation, secondaryAnimation, child) {
-      final size = MediaQuery.of(ctx).size;
-      final origin = revealOrigin ?? Offset(size.width / 2, size.height / 2);
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
         reverseCurve: Curves.easeInCubic,
       );
-      return _RippleRevealTransition(
-        animation: curved,
-        origin: origin,
-        rippleColor: p.accent,
-        child: child,
+      final beginOffset =
+          dockLeft ? const Offset(-0.28, 0) : const Offset(0.28, 0);
+      return SlideTransition(
+        position: Tween<Offset>(begin: beginOffset, end: Offset.zero)
+            .animate(curved),
+        child: FadeTransition(
+          opacity: curved,
+          child: child,
+        ),
       );
     },
   );
@@ -1422,115 +1594,129 @@ String _extractText(Widget widget, String fallback) {
   return fallback;
 }
 
-/// 水波纹圆形扩散展开动效：以点击按钮的坐标为圆心向外涟漪展开，关闭时反向收拢。
-class _RippleRevealTransition extends StatelessWidget {
-  const _RippleRevealTransition({
-    required this.animation,
-    required this.origin,
-    required this.rippleColor,
-    required this.child,
+class _QuickSquareAction extends StatelessWidget {
+  const _QuickSquareAction({
+    required this.icon,
+    required this.label,
+    required this.palette,
+    required this.onTap,
+    this.active = false,
   });
 
-  final Animation<double> animation;
-  final Offset origin;
-  final Color rippleColor;
-  final Widget child;
+  final IconData icon;
+  final String label;
+  final VioletPalette palette;
+  final VoidCallback onTap;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      child: child,
-      builder: (context, cachedChild) {
-        final t = animation.value.clamp(0.0, 1.0).toDouble();
-        final size = MediaQuery.of(context).size;
-        final dx = math.max(origin.dx, size.width - origin.dx);
-        final dy = math.max(origin.dy, size.height - origin.dy);
-        final maxRadius = math.sqrt(dx * dx + dy * dy);
-        final radius = maxRadius * t;
-
-        return Stack(
-          fit: StackFit.expand,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(13),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        width: 58,
+        height: 58,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? palette.accent : palette.surfaceElevated,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: active
+                ? palette.accentHover
+                : palette.borderSubtle,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            ClipPath(
-              clipper: _CircleRevealClipper(origin: origin, radius: radius),
-              child: Opacity(
-                opacity: (t * 1.4).clamp(0.0, 1.0).toDouble(),
-                child: cachedChild,
-              ),
+            Icon(
+              icon,
+              size: 20,
+              color: active ? Colors.white : palette.textPrimary,
             ),
-            if (t > 0.01 && t < 0.99)
-              IgnorePointer(
-                child: CustomPaint(
-                  painter: _WaterRippleRingPainter(
-                    origin: origin,
-                    radius: radius,
-                    progress: t,
-                    color: rippleColor,
-                  ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: active ? Colors.white : palette.textPrimary,
+                  fontSize: 10.2,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+            ),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 }
 
-class _CircleRevealClipper extends CustomClipper<Path> {
-  const _CircleRevealClipper({required this.origin, required this.radius});
-
-  final Offset origin;
-  final double radius;
-
-  @override
-  Path getClip(Size size) {
-    return Path()
-      ..addOval(Rect.fromCircle(center: origin, radius: radius));
-  }
-
-  @override
-  bool shouldReclip(covariant _CircleRevealClipper oldClipper) {
-    return oldClipper.origin != origin || oldClipper.radius != radius;
-  }
-}
-
-class _WaterRippleRingPainter extends CustomPainter {
-  const _WaterRippleRingPainter({
-    required this.origin,
-    required this.radius,
-    required this.progress,
-    required this.color,
+class _DrawerSwitchRow extends StatelessWidget {
+  const _DrawerSwitchRow({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.palette,
+    required this.onChanged,
   });
 
-  final Offset origin;
-  final double radius;
-  final double progress;
-  final Color color;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final VioletPalette palette;
+  final ValueChanged<bool> onChanged;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final fade = (1.0 - progress).clamp(0.0, 1.0).toDouble();
-    final outerPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0 * fade + 0.8
-      ..color = color.withOpacity(0.55 * fade);
-    canvas.drawCircle(origin, radius, outerPaint);
-
-    if (radius > 28) {
-      final innerPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6 * fade
-        ..color = Colors.white.withOpacity(0.32 * fade);
-      canvas.drawCircle(origin, radius - 22, innerPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _WaterRippleRingPainter oldDelegate) {
-    return oldDelegate.radius != radius ||
-        oldDelegate.progress != progress ||
-        oldDelegate.origin != origin;
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textMuted,
+                    fontSize: 10.6,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Transform.scale(
+            scale: 0.84,
+            child: Switch(
+              value: value,
+              activeColor: Colors.white,
+              activeTrackColor: palette.accent,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1575,7 +1761,7 @@ class _ChoiceSegment extends StatelessWidget {
       borderRadius: BorderRadius.circular(11),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         decoration: BoxDecoration(
           gradient: selected ? palette.accentGradient : null,
           borderRadius: BorderRadius.circular(11),
@@ -1584,17 +1770,19 @@ class _ChoiceSegment extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon,
-                size: 16, color: selected ? Colors.white : palette.textMuted),
-            const SizedBox(width: 5),
+                size: 14, color: selected ? Colors.white : palette.textMuted),
+            const SizedBox(width: 4),
             Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: selected ? Colors.white : palette.textMuted,
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: selected ? Colors.white : palette.textMuted,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
               ),
             ),
@@ -1676,24 +1864,26 @@ class _ToolTile extends StatelessWidget {
             color: selected ? palette.accent : palette.borderSubtle,
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,
-              size: 22,
+              size: 20,
               color: selected ? palette.accent : palette.textPrimary,
             ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? palette.accent : palette.textPrimary,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: selected ? palette.accent : palette.textPrimary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

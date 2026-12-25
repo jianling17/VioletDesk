@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
@@ -282,20 +283,24 @@ class VioletSidebarConfigStore {
   }
 }
 
-/// 侧边栏自定义设置底部弹窗：自由决定每个功能放在左侧、隐藏还是放在右侧。
+/// 侧边栏自定义设置贴边抽屉：自由决定每个功能放在左侧、隐藏还是放在右侧。
 Future<void> showVioletSidebarSettingsSheet(
   BuildContext context, {
   required VioletSidebarConfig initialConfig,
   required ValueChanged<VioletSidebarConfig> onChanged,
+  CapsuleSidebarEdge anchorEdge = CapsuleSidebarEdge.right,
 }) async {
   var current = initialConfig;
   final p = VioletTheme.palette(context);
+  final dockLeft = anchorEdge == CapsuleSidebarEdge.left;
 
-  await showModalBottomSheet<void>(
+  await showGeneralDialog<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (sheetCtx) {
+    barrierDismissible: true,
+    barrierLabel: '关闭侧边栏设置',
+    barrierColor: Colors.black.withOpacity(0.32),
+    transitionDuration: const Duration(milliseconds: 200),
+    pageBuilder: (sheetCtx, _, __) {
       return StatefulBuilder(
         builder: (ctx, setSheetState) {
           void apply(VioletSidebarConfig next) {
@@ -306,48 +311,51 @@ Future<void> showVioletSidebarSettingsSheet(
 
           final screenSize = MediaQuery.of(ctx).size;
           final isWide = screenSize.width >= 600;
-          final sheetMaxWidth = isWide
-              ? (screenSize.width * 0.48).clamp(320.0, 440.0).toDouble()
-              : screenSize.width;
+          final sheetWidth = isWide
+              ? (screenSize.width * 0.38).clamp(290.0, 340.0).toDouble()
+              : (screenSize.width * 0.86).clamp(290.0, 360.0).toDouble();
+          final drawerRadius = dockLeft
+              ? const BorderRadius.horizontal(right: Radius.circular(20))
+              : const BorderRadius.horizontal(left: Radius.circular(20));
 
           return SafeArea(
             top: false,
+            bottom: false,
+            left: dockLeft,
+            right: !dockLeft,
             child: Align(
-              alignment: Alignment.bottomCenter,
+              alignment:
+                  dockLeft ? Alignment.centerLeft : Alignment.centerRight,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: sheetMaxWidth,
-                  maxHeight: screenSize.height * 0.86,
+                  minWidth: sheetWidth,
+                  maxWidth: sheetWidth,
+                  maxHeight: screenSize.height,
                 ),
-                child: Container(
-                  margin: isWide
-                      ? const EdgeInsets.only(bottom: 10)
-                      : EdgeInsets.zero,
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: isWide
-                        ? BorderRadius.circular(24)
-                        : const BorderRadius.vertical(top: Radius.circular(24)),
-                    border: isWide ? Border.all(color: p.borderSubtle) : null,
-                  ),
-                  child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: p.textMuted.withOpacity(0.35),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: p.surface.withOpacity(0.97),
+                      borderRadius: drawerRadius,
+                      border: Border(
+                        top: BorderSide(color: p.borderSubtle),
+                        bottom: BorderSide(color: p.borderSubtle),
+                        left: dockLeft
+                            ? BorderSide.none
+                            : BorderSide(color: p.borderSubtle),
+                        right: dockLeft
+                            ? BorderSide(color: p.borderSubtle)
+                            : BorderSide.none,
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    Row(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                       children: [
                         Container(
                           width: 36,
@@ -495,10 +503,28 @@ Future<void> showVioletSidebarSettingsSheet(
                 ),
               ),
                 ),
+                ),
               ),
             ),
           );
         },
+      );
+    },
+    transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final beginOffset =
+          dockLeft ? const Offset(-0.28, 0) : const Offset(0.28, 0);
+      return SlideTransition(
+        position: Tween<Offset>(begin: beginOffset, end: Offset.zero)
+            .animate(curved),
+        child: FadeTransition(
+          opacity: curved,
+          child: child,
+        ),
       );
     },
   );

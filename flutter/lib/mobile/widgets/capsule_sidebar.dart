@@ -200,22 +200,22 @@ class CapsuleEdgeSidebar extends StatelessWidget {
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(action.icon, size: 19),
-                        const SizedBox(height: 2),
+                        Icon(action.icon, size: 19.5),
+                        const SizedBox(height: 3),
                         SizedBox(
-                          width: 42,
-                          height: 12,
+                          width: 44,
+                          height: 13,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
                               captionText,
                               maxLines: 1,
                               style: TextStyle(
-                                fontSize: 9.5,
-                                height: 1.05,
+                                fontSize: 10.2,
+                                height: 1.1,
                                 fontWeight: FontWeight.w600,
                                 color: action.foregroundColor ??
-                                    Colors.white.withOpacity(0.92),
+                                    Colors.white.withOpacity(0.95),
                               ),
                             ),
                           ),
@@ -303,6 +303,7 @@ class CapsuleSidebarLayer extends StatefulWidget {
     this.longPressDuration = const Duration(milliseconds: 200),
     this.onPositionChanged,
     this.onActionTapOrigin,
+    this.onActionTapEdge,
     this.expandLabel = 'Show toolbar',
     this.collapseLabel = 'Hide toolbar',
     this.backgroundColor = const Color(0xE626262C),
@@ -319,6 +320,7 @@ class CapsuleSidebarLayer extends StatefulWidget {
   final void Function(CapsuleSidebarEdge edge, double yFraction)?
       onPositionChanged;
   final ValueChanged<Offset>? onActionTapOrigin;
+  final ValueChanged<CapsuleSidebarEdge>? onActionTapEdge;
   final String expandLabel;
   final String collapseLabel;
   final Color backgroundColor;
@@ -503,7 +505,10 @@ class _CapsuleSidebarLayerState extends State<CapsuleSidebarLayer> {
         longPressDuration: widget.longPressDuration,
         actions: _withAutoClose(edge, actions),
         onToggle: () => _toggle(edge),
-        onActionTapOrigin: widget.onActionTapOrigin,
+        onActionTapOrigin: (origin) {
+          widget.onActionTapEdge?.call(edge);
+          widget.onActionTapOrigin?.call(origin);
+        },
         onLongPressStart: (_) => _onLongPressStart(edge),
         onLongPressMoveUpdate: (details) =>
             _onLongPressMoveUpdate(edge, details, travel),
