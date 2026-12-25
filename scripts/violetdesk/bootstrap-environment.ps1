@@ -79,6 +79,15 @@ if (Test-Path $rustup) {
     & $rustup component add rustfmt --toolchain $Versions.Rust
     if ($LASTEXITCODE -ne 0) { throw 'Rustfmt installation failed' }
 }
+$cargo = Join-Path $cargoBin 'cargo.exe'
+if (-not (Test-Path (Join-Path $cargoBin 'cargo-expand.exe'))) {
+    & $cargo install cargo-expand --version 1.0.95 --locked
+    if ($LASTEXITCODE -ne 0) { throw 'cargo-expand installation failed' }
+}
+if (-not (Test-Path (Join-Path $cargoBin 'flutter_rust_bridge_codegen.exe'))) {
+    & $cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+    if ($LASTEXITCODE -ne 0) { throw 'flutter_rust_bridge_codegen installation failed' }
+}
 
 Write-Step 'Flutter SDK'
 $flutterCandidates = @(
@@ -95,6 +104,30 @@ if (-not $flutterBat) {
     Write-Host "    Keeping existing $flutterBat"
 }
 Add-UserPath (Split-Path $flutterBat)
+$flutterRoot = Split-Path (Split-Path $flutterBat -Parent) -Parent
+$patchFiles = @(
+    (Join-Path $RepoRoot '.github\patches\flutter_3.24.4_dropdown_menu_enableFilter.diff'),
+    (Join-Path $PSScriptRoot 'patches\flutter_visual_studio_18.diff')
+)
+$rebuildFlutterTool = $false
+foreach ($patchFile in $patchFiles) {
+    & git -C $flutterRoot apply --reverse --check $patchFile 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        & git -C $flutterRoot apply --check $patchFile
+        if ($LASTEXITCODE -ne 0) { throw "Flutter compatibility patch does not apply: $patchFile" }
+        & git -C $flutterRoot apply $patchFile
+        if ($LASTEXITCODE -ne 0) { throw "Failed to apply Flutter compatibility patch: $patchFile" }
+        $rebuildFlutterTool = $true
+    }
+}
+if ($rebuildFlutterTool) {
+    foreach ($cacheFile in 'flutter_tools.snapshot', 'flutter_tools.stamp') {
+        $path = Join-Path $flutterRoot "bin\cache\$cacheFile"
+        if (Test-Path $path) { Move-Item -LiteralPath $path -Destination (Join-Path $TempRoot "$cacheFile.before-violetdesk") -Force }
+    }
+    & $flutterBat --version
+    if ($LASTEXITCODE -ne 0) { throw 'Flutter tool rebuild failed' }
+}
 
 Write-Step 'JDK 17'
 $jdkJava = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { '' }

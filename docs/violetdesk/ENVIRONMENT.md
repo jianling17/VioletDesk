@@ -38,6 +38,12 @@
 
 用户环境变量 `JAVA_HOME`、`VCPKG_ROOT`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`LIBCLANG_PATH` 和所需 PATH 已写入当前 Windows 用户。新开的终端会自动继承；已有终端需要重新打开。
 
+Flutter 3.24.5 的 SDK 应用了两个本机兼容补丁：上游 CI 要求的 `dropdown_menu` 过滤补丁，以及 [flutter_visual_studio_18.diff](../../scripts/violetdesk/patches/flutter_visual_studio_18.diff)。后者只让 Flutter 工具把 Visual Studio 生成器映射为 `Visual Studio 18 2026`，以匹配本机已安装的 Build Tools 2026；它不修改 VioletDesk/RustDesk 源码。补齐脚本会检查补丁是否已应用，并在需要时重建 Flutter 工具快照。
+
+NDK r28c 的 `windows-x86_64/bin/as.exe` 是本机添加的 `clang.exe` 硬链接。上游 AOM 在非 Windows 目标分支按 Unix 名称调用 `as`，而 Windows NDK 没有该文件名；硬链接让 CMake 使用 NDK 自带的 Clang 集成汇编器，不改变 NDK 二进制内容。
+
+RustDesk 的上游 Android CI 运行在 Ubuntu。Windows 主机交叉构建还需处理三类只影响构建脚本的差异：Rust 构建脚本中的 `cfg(windows)` 按主机判断而误编 Windows 源文件；`libsodium-sys 0.2.7` 在 Windows 主机上跳过为 Android 编译内置库；cargo-ndk 3.1.2 的 Windows 包装器会传递反斜杠和重复目标参数。本机使用 API 21 的 NDK Clang 直接交叉编译，并从 libsodium 1.0.22 源码构建 API 21 静态库，最终没有修改或依赖这些差异生成不同功能的 Android 源码。重跑构建前应参考 [BASELINE.md](BASELINE.md) 的命令和产物记录，不能把仅在 Linux 主机成立的脚本行为直接套到 Windows。
+
 ## 检查与补齐
 
 在仓库根目录运行：
@@ -59,5 +65,7 @@ pwsh -File scripts/violetdesk/bootstrap-environment.ps1
 ## 依赖与构建
 
 Windows x64 使用 `x64-windows-static` triplet；Android 首轮只构建 `arm64-v8a`，对应 vcpkg triplet `arm64-android`。依赖由仓库根目录的 `vcpkg.json` 决定，并锁定到上表的 vcpkg 提交。
+
+Android 依赖脚本还要求把 NDK 的 `toolchains\llvm\prebuilt\windows-x86_64\bin` 放在 `PATH` 前部，以便 AOM 找到 `as.exe`。这是 Windows 主机交叉构建 Android 时相对上游 Ubuntu CI 的必要差异。
 
 构建命令、实际产物和校验值记录在 [BASELINE.md](BASELINE.md)。验收步骤见 [TEST-PLAN.md](TEST-PLAN.md)。

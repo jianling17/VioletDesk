@@ -1,5 +1,6 @@
 /build
 /target
+flutter/android/build/
 .vscode
 .idea
 .DS_Store

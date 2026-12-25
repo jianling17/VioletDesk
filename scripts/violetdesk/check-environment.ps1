@@ -163,10 +163,10 @@ $missingBridge = @($bridgeFiles | Where-Object { -not (Test-Path (Join-Path $Rep
 Add-Check 'Generated Flutter-Rust bridge' ($missingBridge.Count -eq 0) $(if ($missingBridge.Count -eq 0) { 'all four baseline files present' } else { 'missing: ' + ($missingBridge -join ', ') })
 
 if (-not $SkipDependencies) {
-    $windowsStatus = Join-Path $env:VCPKG_ROOT ('installed\' + $Expected.WindowsTriplet + '\vcpkg\status')
-    $androidStatus = Join-Path $env:VCPKG_ROOT ('installed\arm64-android\vcpkg\status')
-    Add-Check 'vcpkg Windows dependencies' (Test-Path $windowsStatus) $windowsStatus
-    Add-Check 'vcpkg Android dependencies' (Test-Path $androidStatus) $androidStatus
+    $windowsDeps = Join-Path $env:VCPKG_ROOT ('installed\' + $Expected.WindowsTriplet + '\lib\avcodec.lib')
+    $androidDeps = Join-Path $env:VCPKG_ROOT 'installed\arm64-android\lib\libavcodec.a'
+    Add-Check 'vcpkg Windows dependencies' (Test-Path $windowsDeps) $windowsDeps
+    Add-Check 'vcpkg Android dependencies' (Test-Path $androidDeps) $androidDeps
 }
 
 $failed = @($script:Checks | Where-Object { -not $_.Passed })
