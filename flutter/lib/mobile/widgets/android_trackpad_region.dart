@@ -9,8 +9,14 @@ import 'package:flutter_hbb/models/input_model.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
+/// 本地开关：触控板指针是否启用动态加速（默认关闭，即采用固定线性速度）。
+const String kKeyTrackpadAcceleration = 'violet-trackpad-acceleration';
+
 abstract class TrackpadInputSink {
   double get speedScale;
+
+  /// `false`（默认）为固定线性速度；`true` 为 S 型动态加速曲线。
+  bool get accelerationEnabled;
 
   Future<void> moveBy(Offset delta);
 
@@ -76,8 +82,16 @@ class TrackpadMotionCurve {
     Offset delta,
     Duration elapsed, {
     double speedScale = 1,
+    bool accelerationEnabled = false,
   }) {
     if (delta == Offset.zero) return Offset.zero;
+
+    final clampedScale = speedScale.clamp(0.1, 10.0).toDouble();
+    if (!accelerationEnabled) {
+      _velocity = Offset.zero;
+      _lastGain = clampedScale;
+      return delta * _lastGain;
+    }
 
     final seconds = (elapsed.inMicroseconds / Duration.microsecondsPerSecond)
         .clamp(0.008, 0.05)
@@ -86,8 +100,7 @@ class TrackpadMotionCurve {
     final blend = 1 - math.exp(-seconds / _velocitySmoothing);
     _velocity = _velocity * (1 - blend) + instantVelocity * blend;
 
-    _lastGain = _gainForSpeed(_velocity.distance) *
-        speedScale.clamp(0.1, 10.0).toDouble();
+    _lastGain = _gainForSpeed(_velocity.distance) * clampedScale;
     return delta * _lastGain;
   }
 
@@ -407,6 +420,7 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
         totalDelta,
         elapsed,
         speedScale: widget.sink.speedScale,
+        accelerationEnabled: widget.sink.accelerationEnabled,
       );
       if (mapped != Offset.zero) {
         _enqueue(() => widget.sink.moveBy(mapped));
@@ -418,6 +432,7 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
       delta,
       elapsed,
       speedScale: widget.sink.speedScale,
+      accelerationEnabled: widget.sink.accelerationEnabled,
     );
     if (mapped != Offset.zero) {
       _enqueue(() => widget.sink.moveBy(mapped));
@@ -467,6 +482,7 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
         totalDelta,
         elapsed > Duration.zero ? elapsed : const Duration(milliseconds: 16),
         speedScale: widget.sink.speedScale,
+        accelerationEnabled: widget.sink.accelerationEnabled,
       );
       if (mapped != Offset.zero) {
         _enqueue(() => widget.sink.moveBy(mapped));
@@ -479,6 +495,7 @@ class _AndroidTrackpadRegionState extends State<AndroidTrackpadRegion>
         delta,
         elapsed,
         speedScale: widget.sink.speedScale,
+        accelerationEnabled: widget.sink.accelerationEnabled,
       );
       if (mapped != Offset.zero) {
         _enqueue(() => widget.sink.moveBy(mapped));
@@ -774,6 +791,10 @@ class FfiTrackpadInputSink implements TrackpadInputSink {
         : ffi.inputModel.trackpadSpeed;
     return (raw / 100.0).clamp(0.1, 10.0).toDouble();
   }
+
+  @override
+  bool get accelerationEnabled =>
+      bind.mainGetLocalOption(key: kKeyTrackpadAcceleration) == 'Y';
 
   @override
   Future<void> moveBy(Offset delta) async {

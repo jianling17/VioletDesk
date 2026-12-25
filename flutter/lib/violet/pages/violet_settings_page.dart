@@ -12,6 +12,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/mobile/pages/mobile_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/mobile/pages/scan_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
+import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
@@ -48,6 +49,7 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   bool get defaultTouchMode;
   int get trackpadSpeedPercent;
+  bool get trackpadAccelerationEnabled => false;
   String get viewStyle;
   String get imageQuality;
   String get codecPreference;
@@ -97,6 +99,7 @@ abstract class VioletSettingsDataSource extends ChangeNotifier {
 
   Future<void> setDefaultTouchMode(bool touchMode);
   Future<void> setTrackpadSpeedPercent(int percent);
+  Future<void> setTrackpadAccelerationEnabled(bool enabled) async {}
   Future<void> setViewStyle(String style);
   Future<void> setImageQuality(String quality);
   Future<void> setCodecPreference(String codec);
@@ -133,6 +136,7 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
   bool _isUsingPublicServer = true;
   bool _defaultTouchMode = false;
   int _trackpadSpeedPercent = kDefaultTrackpadSpeed;
+  bool _trackpadAccelerationEnabled = false;
   String _viewStyle = kRemoteViewStyleAdaptive;
   String _imageQuality = kRemoteImageQualityBalanced;
   String _codecPreference = 'auto';
@@ -226,6 +230,9 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
 
   @override
   int get trackpadSpeedPercent => _trackpadSpeedPercent;
+
+  @override
+  bool get trackpadAccelerationEnabled => _trackpadAccelerationEnabled;
 
   @override
   String get viewStyle => _viewStyle;
@@ -366,6 +373,8 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
             savedSpeed <= kMaxTrackpadSpeed)
         ? savedSpeed
         : kDefaultTrackpadSpeed;
+    _trackpadAccelerationEnabled =
+        bind.mainGetLocalOption(key: kKeyTrackpadAcceleration) == 'Y';
 
     final rawViewStyle = bind.mainGetUserDefaultOption(key: kOptionViewStyle);
     _viewStyle = rawViewStyle.isEmpty ? kRemoteViewStyleAdaptive : rawViewStyle;
@@ -542,6 +551,16 @@ class FfiVioletSettingsDataSource extends VioletSettingsDataSource {
       value: clamped.toString(),
     );
     _trackpadSpeedPercent = clamped;
+    _safeNotify();
+  }
+
+  @override
+  Future<void> setTrackpadAccelerationEnabled(bool enabled) async {
+    await bind.mainSetLocalOption(
+      key: kKeyTrackpadAcceleration,
+      value: enabled ? 'Y' : 'N',
+    );
+    _trackpadAccelerationEnabled = enabled;
     _safeNotify();
   }
 
@@ -1341,6 +1360,73 @@ class _VioletSettingsPageState extends State<VioletSettingsPage> {
                   divisions: 20,
                   value: speed.toDouble(),
                   onChanged: (v) => _ds.setTrackpadSpeedPercent(v.round()),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _IconBadge(icon: Icons.linear_scale_rounded, palette: p),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '指针移动方式',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '默认固定线性速度；也可开启 S 型甩动加速',
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: p.surfaceElevated,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _ModeSegmentButton(
+                        key: const ValueKey('violet-trackpad-accel-fixed'),
+                        label: '固定速度',
+                        icon: Icons.linear_scale_rounded,
+                        selected: !_ds.trackpadAccelerationEnabled,
+                        palette: p,
+                        onTap: () => _ds.setTrackpadAccelerationEnabled(false),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _ModeSegmentButton(
+                        key: const ValueKey('violet-trackpad-accel-dynamic'),
+                        label: '动态加速',
+                        icon: Icons.speed_rounded,
+                        selected: _ds.trackpadAccelerationEnabled,
+                        palette: p,
+                        onTap: () => _ds.setTrackpadAccelerationEnabled(true),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

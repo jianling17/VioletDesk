@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool _defaultTouchMode = false;
   int _trackpadSpeedPercent = 100;
+  bool _trackpadAccelerationEnabled = false;
   String _viewStyle = kRemoteViewStyleAdaptive;
   String _imageQuality = kRemoteImageQualityBalanced;
   String _codecPreference = 'auto';
@@ -66,6 +67,8 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   bool get defaultTouchMode => _defaultTouchMode;
   @override
   int get trackpadSpeedPercent => _trackpadSpeedPercent;
+  @override
+  bool get trackpadAccelerationEnabled => _trackpadAccelerationEnabled;
   @override
   String get viewStyle => _viewStyle;
   @override
@@ -165,6 +168,12 @@ class _FakeSettingsDataSource extends VioletSettingsDataSource {
   @override
   Future<void> setTrackpadSpeedPercent(int percent) async {
     _trackpadSpeedPercent = percent;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setTrackpadAccelerationEnabled(bool enabled) async {
+    _trackpadAccelerationEnabled = enabled;
     notifyListeners();
   }
 
@@ -366,6 +375,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(ds.trackpadSpeedPercent, 100);
     expect(find.text('100%'), findsOneWidget);
+
+    expect(ds.trackpadAccelerationEnabled, isFalse);
+    final dynamicAccelFinder =
+        find.byKey(const ValueKey('violet-trackpad-accel-dynamic'));
+    await tester.scrollUntilVisible(dynamicAccelFinder, 200);
+    await tester.ensureVisible(dynamicAccelFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(dynamicAccelFinder);
+    await tester.pumpAndSettle();
+    expect(ds.trackpadAccelerationEnabled, isTrue);
+
+    final fixedAccelFinder =
+        find.byKey(const ValueKey('violet-trackpad-accel-fixed'));
+    await tester.ensureVisible(fixedAccelFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(fixedAccelFinder);
+    await tester.pumpAndSettle();
+    expect(ds.trackpadAccelerationEnabled, isFalse);
 
     // 滚动至外观主题并切换为浅色模式
     await tester.scrollUntilVisible(

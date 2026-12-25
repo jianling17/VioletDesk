@@ -4,8 +4,10 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 
 /// 供单元测试与真实 FFI 共用的远控组合键发送回调
@@ -648,7 +650,7 @@ class _ShortcutKeyChip extends StatelessWidget {
 Future<void> showVioletGestureGuideDialog(BuildContext context) {
   final p = VioletTheme.palette(context);
   const items = [
-    ('单指滑动', '相对移动远端指针（S 型精准加速曲线）'),
+    ('单指滑动', '相对移动远端指针（默认固定线性速度，可选动态加速）'),
     ('单指轻拍 / 双击', '零延迟左键单击 / 快速左键双击'),
     ('单指短按 180ms 拖动', '按住左键拖拽窗口或框选文字'),
     ('三指直接拖移', '三指按住直接拖拽，全部抬起释放左键'),
@@ -727,6 +729,9 @@ Future<void> showVioletRemoteControlSheet(
   required VoidCallback onOpenChat,
   required VoidCallback onDisconnect,
   required VoidCallback onOpenLegacyActions,
+  VioletRemoteOrientationMode orientationMode =
+      VioletRemoteOrientationMode.landscape,
+  ValueChanged<VioletRemoteOrientationMode>? onChangeOrientationMode,
   List<String> lockedModifierLabels = const [],
   VoidCallback? onReleaseAllKeys,
 }) async {
@@ -747,6 +752,9 @@ Future<void> showVioletRemoteControlSheet(
       int.tryParse(bind.mainGetLocalOption(key: kKeyTrackpadSpeed)) ??
           kDefaultTrackpadSpeed;
   savedSpeed = savedSpeed.clamp(50, 250);
+  var accelerationEnabled =
+      bind.mainGetLocalOption(key: kKeyTrackpadAcceleration) == 'Y';
+  var currentOrientationMode = orientationMode;
   var canvasLocked = ffi.canvasModel.locked;
 
   await showModalBottomSheet<void>(
@@ -990,6 +998,132 @@ Future<void> showVioletRemoteControlSheet(
                         },
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text(
+                          '指针移动方式',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          accelerationEnabled ? 'S 型加速' : '固定线性',
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: p.surfaceElevated,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _ChoiceSegment(
+                              label: '固定速度',
+                              icon: Icons.linear_scale_rounded,
+                              selected: !accelerationEnabled,
+                              palette: p,
+                              onTap: () async {
+                                if (!accelerationEnabled) return;
+                                setSheetState(
+                                    () => accelerationEnabled = false);
+                                await bind.mainSetLocalOption(
+                                  key: kKeyTrackpadAcceleration,
+                                  value: 'N',
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: _ChoiceSegment(
+                              label: '动态加速',
+                              icon: Icons.speed_rounded,
+                              selected: accelerationEnabled,
+                              palette: p,
+                              onTap: () async {
+                                if (accelerationEnabled) return;
+                                setSheetState(() => accelerationEnabled = true);
+                                await bind.mainSetLocalOption(
+                                  key: kKeyTrackpadAcceleration,
+                                  value: 'Y',
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (onChangeOrientationMode != null) ...[
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Text(
+                            '屏幕方向',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            currentOrientationMode ==
+                                    VioletRemoteOrientationMode.auto
+                                ? '跟随手机陀螺仪'
+                                : currentOrientationMode.label,
+                            style: TextStyle(
+                              color: p.textMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: p.surfaceElevated,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            for (final mode
+                                in VioletRemoteOrientationMode.values) ...[
+                              Expanded(
+                                child: _ChoiceSegment(
+                                  label: mode.shortLabel,
+                                  icon: mode.icon,
+                                  selected: currentOrientationMode == mode,
+                                  palette: p,
+                                  onTap: () {
+                                    if (currentOrientationMode == mode) return;
+                                    setSheetState(
+                                        () => currentOrientationMode = mode);
+                                    onChangeOrientationMode(mode);
+                                  },
+                                ),
+                              ),
+                              if (mode !=
+                                  VioletRemoteOrientationMode.values.last)
+                                const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(

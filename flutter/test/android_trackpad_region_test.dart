@@ -7,6 +7,9 @@ class _FakeTrackpadSink implements TrackpadInputSink {
   @override
   double speedScale = 1;
 
+  @override
+  bool accelerationEnabled = false;
+
   final List<String> events = [];
   final List<Offset> moves = [];
   final List<Offset> scrolls = [];
@@ -117,6 +120,25 @@ Widget _host(
 }
 
 void main() {
+  test('fixed speed is linear by default regardless of finger velocity', () {
+    final curve = TrackpadMotionCurve();
+    final slow = curve.mapDelta(
+      const Offset(2, 0),
+      const Duration(milliseconds: 16),
+      speedScale: 1.5,
+    );
+    expect(curve.lastGain, closeTo(1.5, 0.0001));
+    expect(slow.dx, closeTo(3.0, 0.0001));
+
+    final fast = curve.mapDelta(
+      const Offset(36, 0),
+      const Duration(milliseconds: 16),
+      speedScale: 1.5,
+    );
+    expect(curve.lastGain, closeTo(1.5, 0.0001));
+    expect(fast.dx, closeTo(54.0, 0.0001));
+  });
+
   test('S-curve dampens micro moves, boosts flicks, and honors speed scale',
       () {
     final slowCurve = TrackpadMotionCurve();
@@ -125,6 +147,7 @@ void main() {
       slowDelta = slowCurve.mapDelta(
         const Offset(1.5, 0),
         const Duration(milliseconds: 16),
+        accelerationEnabled: true,
       );
     }
     expect(slowCurve.lastGain, lessThan(0.85));
@@ -135,6 +158,7 @@ void main() {
       midCurve.mapDelta(
         const Offset(11.2, 0),
         const Duration(milliseconds: 16),
+        accelerationEnabled: true,
       );
     }
     expect(midCurve.lastGain, greaterThan(1.5));
@@ -146,6 +170,7 @@ void main() {
       fastDelta = fastCurve.mapDelta(
         const Offset(28, 0),
         const Duration(milliseconds: 16),
+        accelerationEnabled: true,
       );
     }
     expect(fastCurve.lastGain, greaterThan(3.0));
@@ -155,12 +180,14 @@ void main() {
     final normal = slowCurve.mapDelta(
       const Offset(12, 0),
       const Duration(milliseconds: 16),
+      accelerationEnabled: true,
     );
     slowCurve.reset();
     final doubled = slowCurve.mapDelta(
       const Offset(12, 0),
       const Duration(milliseconds: 16),
       speedScale: 2,
+      accelerationEnabled: true,
     );
     expect(doubled.dx, closeTo(normal.dx * 2, 0.001));
   });

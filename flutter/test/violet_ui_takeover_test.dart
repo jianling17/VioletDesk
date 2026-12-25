@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/violet/pages/violet_devices_page.dart';
+import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/theme/violet_theme.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -330,6 +332,44 @@ void main() {
     expect(
       calls.where((c) => c['down'] == false && c['press'] == false).map((c) => c['name']).toList(),
       ['VK_CONTROL', 'VK_MENU'],
+    );
+  });
+
+  test('VioletOrientationController adapts phone vs tablet and cycles modes',
+      () async {
+    final nativeCalls = <String>[];
+    final phoneCtrl = VioletOrientationController(
+      useAndroidNative: true,
+      shortestSideProvider: () => 390,
+      invokeNativeOrientation: (mode) async => nativeCalls.add(mode),
+    );
+    expect(phoneCtrl.isTabletFormFactor, isFalse);
+    expect(phoneCtrl.defaultRemoteMode, VioletRemoteOrientationMode.landscape);
+
+    await phoneCtrl.applyAppDefaultOrientation();
+    await phoneCtrl.applyRemoteMode(phoneCtrl.defaultRemoteMode);
+    await phoneCtrl.applyRemoteMode(VioletRemoteOrientationMode.landscape.next);
+    await phoneCtrl.applyRemoteMode(VioletRemoteOrientationMode.portrait.next);
+    await phoneCtrl.applyRemoteMode(VioletRemoteOrientationMode.auto.next);
+    expect(nativeCalls, ['default', 'landscape', 'portrait', 'auto', 'landscape']);
+
+    final fallbackCalls = <List<DeviceOrientation>>[];
+    final tabletCtrl = VioletOrientationController(
+      useAndroidNative: false,
+      shortestSideProvider: () => 800,
+      setPreferredOrientations: (o) async => fallbackCalls.add(o),
+    );
+    expect(tabletCtrl.isTabletFormFactor, isTrue);
+    expect(tabletCtrl.defaultRemoteMode, VioletRemoteOrientationMode.auto);
+
+    await tabletCtrl.applyAppDefaultOrientation();
+    expect(
+      fallbackCalls.single,
+      const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ],
     );
   });
 }

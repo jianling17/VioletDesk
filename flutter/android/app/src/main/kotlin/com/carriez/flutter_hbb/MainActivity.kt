@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.ClipboardManager
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.Build
 import android.os.IBinder
@@ -247,6 +248,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 手机端冷启动首帧即锁定竖屏；平板 / 折叠屏展开态（smallestScreenWidthDp >= 600）保持横竖自适应
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         if (_rdClipboardManager == null) {
             _rdClipboardManager = RdClipboardManager(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             FFI.setClipboardManager(_rdClipboardManager!!)
@@ -387,6 +392,25 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
 
+                }
+                "set_screen_orientation" -> {
+                    val mode = call.arguments as? String ?: "default"
+                    val isTablet = resources.configuration.smallestScreenWidthDp >= 600
+                    val target = when (mode) {
+                        "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        "auto" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                        "default" -> if (isTablet) {
+                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    }
+                    runOnUiThread {
+                        requestedOrientation = target
+                    }
+                    result.success(true)
                 }
                 "try_sync_clipboard" -> {
                     rdClipboardManager?.syncClipboard(true)

@@ -30,6 +30,7 @@ import 'mobile/pages/server_page.dart';
 import 'mobile/widgets/deploy_dialog.dart';
 import 'models/platform_model.dart';
 import 'violet/pages/violet_home_page.dart';
+import 'violet/services/violet_orientation_controller.dart';
 import 'violet/theme/violet_theme.dart';
 
 /// Basic window and launch properties.
@@ -176,10 +177,16 @@ void runMainApp(bool startService) async {
 }
 
 void runMobileApp() async {
+  if (!VioletOrientationController.instance.isTabletFormFactor) {
+    await SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+    ]);
+  }
   await initEnv(kAppTypeMain);
   checkUpdate();
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
+  await VioletOrientationController.instance.applyAppDefaultOrientation();
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();

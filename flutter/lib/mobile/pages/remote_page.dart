@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/android_trackpad_region.dart';
 import 'package:flutter_hbb/mobile/widgets/capsule_sidebar.dart';
+import 'package:flutter_hbb/violet/services/violet_orientation_controller.dart';
 import 'package:flutter_hbb/violet/widgets/violet_remote_panels.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
@@ -95,6 +96,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   bool _showVioletShortcutBar = false;
+  late VioletRemoteOrientationMode _orientationMode =
+      VioletOrientationController.instance.defaultRemoteMode;
   final VioletShortcutController _violetShortcutController =
       VioletShortcutController();
   String _value = '';
@@ -128,6 +131,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (isAndroid || isIOS) {
+      unawaited(
+        VioletOrientationController.instance.applyRemoteMode(_orientationMode),
+      );
+    }
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -192,6 +200,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    if (isAndroid || isIOS) {
+      unawaited(
+        VioletOrientationController.instance.applyAppDefaultOrientation(),
+      );
+    }
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_releaseAllVioletModifiers());
@@ -562,6 +575,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     showToast(translate(enterTouchMode ? 'Touch mode' : 'Mouse mode'));
   }
 
+  void _setRemoteOrientationMode(VioletRemoteOrientationMode next) {
+    HapticFeedback.selectionClick();
+    if (mounted) {
+      setState(() => _orientationMode = next);
+    } else {
+      _orientationMode = next;
+    }
+    unawaited(VioletOrientationController.instance.applyRemoteMode(next));
+    showToast(next.toastMessage);
+  }
+
+  void _cycleRemoteOrientationMode() {
+    _setRemoteOrientationMode(_orientationMode.next);
+  }
+
   void _openVioletControlSheet(FfiModel ffiModel) {
     setState(() => _showEdit = false);
     showVioletRemoteControlSheet(
@@ -569,6 +597,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       peerId: widget.id,
       ffi: gFFI,
       shortcutBarVisible: _showVioletShortcutBar,
+      orientationMode: _orientationMode,
+      onChangeOrientationMode: _setRemoteOrientationMode,
       lockedModifierLabels: _violetShortcutController.lockedLabels,
       onReleaseAllKeys: () =>
           unawaited(_releaseAllVioletModifiers(notify: true)),
@@ -675,6 +705,13 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         ));
       }
     }
+    actions.add(CapsuleSidebarAction(
+      icon: _orientationMode.icon,
+      label: '屏幕方向：${_orientationMode.label}',
+      caption: _orientationMode.shortLabel,
+      selected: _orientationMode == VioletRemoteOrientationMode.auto,
+      onPressed: _cycleRemoteOrientationMode,
+    ));
     actions.add(CapsuleSidebarAction(
       icon: Icons.more_vert,
       label: '更多控制',
